@@ -8,6 +8,7 @@ let ctx = null;
 let master, musicBus, sfxBus, comp, noiseBuf;
 let musicOn = true;
 let sfxOn = true;
+let vibeOn = true;
 let platformMute = false;
 let adMute = false;
 let hiddenMute = false;
@@ -343,9 +344,10 @@ export const Audio = {
   get ready() {
     return !!ctx;
   },
-  setPrefs(music, sfx) {
+  setPrefs(music, sfx, vibration = true) {
     musicOn = music;
     sfxOn = sfx;
+    vibeOn = vibration;
     applyGains();
   },
   setPlatformMute(m) {
@@ -401,6 +403,7 @@ export const Audio = {
     }
   },
   vibrate(ms) {
+    if (!vibeOn) return;
     try {
       if (navigator.vibrate) navigator.vibrate(ms);
     } catch (e) {

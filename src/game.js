@@ -124,7 +124,7 @@ export class Game {
     const baseV = 58;
     if (this.camera.aspect < 1.2) {
       const hfov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(baseV) / 2) * 1.2);
-      this.camera.fov = clamp(THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hfov / 2) / this.camera.aspect)), baseV, 84);
+      this.camera.fov = clamp(THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hfov / 2) / this.camera.aspect)), baseV, 78);
     } else this.camera.fov = baseV;
     this.baseFov = this.camera.fov;
     this.camera.updateProjectionMatrix();
@@ -158,11 +158,11 @@ export class Game {
       Audio.unlock();
       this.keys[e.code] = true;
       if (e.repeat) return;
-      if (this.ui.modalOpen()) return;
       if (e.code === 'KeyP') {
         if (this.state === 'run' || this.state === 'finish') this.ui.togglePause();
         return;
       }
+      if (this.ui.modalOpen()) return;
       if (this.paused) return;
       const go = e.code === 'Space' || e.code === 'Enter' || e.code === 'ArrowUp' || e.code === 'KeyW';
       const steer = ['ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD'].includes(e.code);
@@ -347,10 +347,16 @@ export class Game {
 
   // ------------------------------------------------------------------ main loop
   frame(now) {
+    if (this.manual) return; // capture tooling steps the game itself
     let dt = (now - this.last) / 1000;
     this.last = now;
     if (!isFinite(dt) || dt < 0) dt = 0;
     dt = Math.min(dt, 1 / 20);
+    if (this.coverMode) {
+      this.coverMode.update(dt);
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
     if (this.state === 'run' && !this.paused && this.quality.name === 'auto') this.autoQuality(dt);
     if (!this.paused && this.state !== 'boot') {
       // slow-mo / hit-stop
@@ -635,6 +641,13 @@ export class Game {
     }
     if (P.board > 0 && !P.air && this.player.mode === 'run') this.player.setMode('hover');
     if (P.board <= 0 && this.player.mode === 'hover') this.player.setMode('run');
+
+    // ---------------- first-level coaching
+    if (!P.coached && P.d > 13 && this.level <= 3) {
+      P.coached = true;
+      const msg = { smash: 'EAT JUNK FOOD TO GROW!', squeeze: 'EAT VEGGIES TO SLIM DOWN!', scale: `GREEN GATES HELP - HIT ${S.goal.target}!` }[S.goal.type];
+      if (msg) this.ui.banner(msg, 'goal');
+    }
 
     // ---------------- finish
     if (P.d >= S.length) this.enterFinish();
@@ -1111,7 +1124,7 @@ export class Game {
       lerpK = 3;
     } else if (this.state === 'run' || (this.state === 'finish' && this.fin.type !== 'boss' && this.fin.phase === 'go')) {
       const sx = root.position.x * 0.55;
-      desired.set(sx, root.position.y * 0.6 + 3.9 + f * 1.9 - (portrait ? 0.3 : 0), root.position.z + 6.3 + f * 2.6 - (portrait ? 1.0 : 0));
+      desired.set(sx * (portrait ? 0.4 : 1), root.position.y * 0.6 + 3.9 + f * 1.9 + (portrait ? 0.5 : 0), root.position.z + 6.3 + f * 2.6 - (portrait ? 1.2 : 0));
       look.set(root.position.x * 0.4, 1.2 + root.position.y * 0.5, root.position.z - 6);
       lerpK = 6;
       if (this.state === 'finish') {

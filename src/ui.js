@@ -8,7 +8,7 @@ import { SDK } from './sdk.js';
 import { Audio } from './audio.js';
 import { ICON } from './icons.js';
 import { itemThumb, skinThumb } from './thumbs.js';
-import { rng } from './level.js';
+import { rng, goalFor, bossWeight } from './level.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -50,9 +50,22 @@ export class UI {
     }
     this.floatIdx = 0;
     this.ensureMissions();
+    // keyboard-layout aware key labels (AZERTY shows Q instead of A)
+    this.keyA = 'A';
+    this.keyD = 'D';
+    try {
+      if (navigator.keyboard && navigator.keyboard.getLayoutMap)
+        navigator.keyboard.getLayoutMap().then((m) => {
+          this.keyA = (m.get('KeyA') || 'a').toUpperCase();
+          this.keyD = (m.get('KeyD') || 'd').toUpperCase();
+          if (this.spec && this.game.state === 'home') this.renderHome();
+        }).catch(() => {});
+    } catch (e) {
+      /* not supported */
+    }
     // settings
     const st = Save.data.settings;
-    Audio.setPrefs(st.music, st.sfx);
+    Audio.setPrefs(st.music, st.sfx, st.vibration);
   }
 
   // ======================================================================= HUD
@@ -295,7 +308,7 @@ export class UI {
       <div class="lc-top"><span class="lc-lvl">LEVEL ${spec.level}</span><span class="lc-world">${world.name}</span></div>
       <div class="lc-goal" style="--gc:${g.color}"><span class="goal-ic">${icon}</span><div><b>${g.title.replace('{t}', spec.goal.target)}</b><small>${g.sub.replace('{t}', spec.goal.target)}</small></div></div>`;
     const desktop = this.device === 'desktop';
-    $('#start-hint .hint-text').innerHTML = desktop ? 'CLICK &amp; DRAG<small>or use the arrow keys / A D</small>' : 'HOLD &amp; DRAG TO RUN';
+    $('#start-hint .hint-text').innerHTML = desktop ? `CLICK &amp; DRAG<small>or use the arrow keys / ${this.keyA} ${this.keyD}</small>` : 'HOLD &amp; DRAG TO RUN';
     this.homeEl.classList.toggle('first', first);
     // progressive reveal: keep the very first session focused on playing
     const showMeta = d.level >= 2 || d.stats.levels > 0;
@@ -531,7 +544,7 @@ export class UI {
         st[k] = !st[k];
         b.classList.toggle('on', st[k]);
         Save.save();
-        Audio.setPrefs(st.music, st.sfx);
+        Audio.setPrefs(st.music, st.sfx, st.vibration);
         Audio.play('click');
         if (k === 'vibration' && st[k]) Audio.vibrate(40);
       })
@@ -551,7 +564,7 @@ export class UI {
         <div class="seg">${['auto', 'high', 'low'].map((k) => `<button data-q="${k}" class="${q === k ? 'on' : ''}">${k.toUpperCase()}</button>`).join('')}</div>
         <div class="controls-help">
           <b>HOW TO PLAY</b>
-          <p>${this.device === 'desktop' ? 'Click &amp; drag, or use the <kbd>Left</kbd><kbd>Right</kbd> arrow keys / <kbd>A</kbd><kbd>D</kbd> to steer. <kbd>Space</kbd> starts a run and mashes in boss fights. <kbd>P</kbd> pauses.' : 'Hold &amp; drag to steer. Tap fast to win boss fights.'}</p>
+          <p>${this.device === 'desktop' ? `Click &amp; drag, or use the <kbd>Left</kbd><kbd>Right</kbd> arrow keys / <kbd>${this.keyA}</kbd><kbd>${this.keyD}</kbd> to steer. <kbd>Space</kbd> starts a run and mashes in boss fights. <kbd>P</kbd> pauses.` : 'Hold &amp; drag to steer. Tap fast to win boss fights.'}</p>
           <p>Junk food makes you bigger, veggies make you slimmer. Match the goal of each level!</p>
         </div>
         <button class="btn btn-ghost small" data-act="reset">Reset progress</button>
@@ -1041,7 +1054,8 @@ export class UI {
          ${fail ? `<button class="btn btn-yellow btn-xl" data-act="retry">${ICON.retry}<span>RETRY</span></button>` : `<button class="btn btn-green btn-xl" data-act="claim"><span>CLAIM</span></button>`}
          ${adX3 ? `<button class="btn btn-pink" data-act="x3">${ICON.ad}<span>CLAIM x3</span></button>` : ''}
        </div>
-       ${fail ? '' : `<div class="res-gift"><span class="sb-ic">${ICON.gift}</span><div class="gift-bar"><em style="width:${d.gift}%"></em></div></div>`}`,
+       ${fail ? '' : `<div class="res-gift"><span class="sb-ic">${ICON.gift}</span><div class="gift-bar"><em style="width:${d.gift}%"></em></div></div>`}
+       ${fail ? '' : this.nextUpHtml(res.level + 1)}`,
       { cls: 'result', dismiss: false }
     );
     // count-up
@@ -1081,6 +1095,16 @@ export class UI {
         close();
         await this.claim(res, 1);
       });
+  }
+
+  nextUpHtml(lvl) {
+    const t = goalFor(lvl);
+    const g = GOALS[t];
+    const f = FEATURES.find((x) => x.level === lvl);
+    const title = t === 'boss' ? `BOSS FIGHT (${bossWeight(lvl)})` : t === 'scale' ? 'WEIGH-IN' : g.title;
+    const newWorld = worldIndexOf(lvl) > worldIndexOf(lvl - 1);
+    const extra = newWorld ? ` · NEW WORLD: ${worldOf(lvl).name}` : f ? ` · NEW: ${f.title}` : '';
+    return `<div class="next-up" style="--gc:${g.color}">NEXT UP: <b>${title}</b>${extra}</div>`;
   }
 
   async claim(res, k) {

@@ -149,17 +149,17 @@ kbd { display: inline-block; font-family: 'Lilita One', sans-serif; font-size: .
 .float.coinloss { color: #ff7a93; }
 @keyframes floatup { 0% { opacity: 0; transform: translate(-50%, -30%) scale(.4); } 15% { opacity: 1; transform: translate(-50%, -80%) scale(1.15); } 30% { transform: translate(-50%, -100%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -260%) scale(.9); } }
 
-#banner { position: absolute; z-index: 20; top: 24%; left: 50%; transform: translate(-50%, -50%); font-family: 'Lilita One', sans-serif; font-size: 3.8rem; color: #fff; text-shadow: var(--ol); white-space: nowrap; opacity: 0; pointer-events: none; }
+#banner { position: absolute; z-index: 20; top: 24%; left: 50%; transform: translate(-50%, -50%); font-family: 'Lilita One', sans-serif; font-size: min(3.8rem, 7.4vw); color: #fff; text-shadow: var(--ol); white-space: nowrap; opacity: 0; pointer-events: none; }
 #banner.show { animation: banner 1.3s cubic-bezier(.2, .9, .3, 1.2) forwards; }
 #banner.combo, #banner.goal { color: var(--yellow); }
 #banner.smash { color: #ff8fc0; }
 #banner.squeeze { color: #7cf0a8; }
 #banner.power { color: #8fe3ff; }
-#banner.fever { color: #ff8ff0; font-size: 4.8rem; }
+#banner.fever { color: #ff8ff0; font-size: min(4.8rem, 9vw); }
 #banner.boss { color: #ff7a93; }
 #banner.mystery { color: #d9a6ff; }
 @keyframes banner { 0% { opacity: 0; transform: translate(-50%, -50%) scale(2.2) rotate(-8deg); } 14% { opacity: 1; transform: translate(-50%, -50%) scale(.92) rotate(-3deg); } 22% { transform: translate(-50%, -50%) scale(1.04) rotate(-3deg); } 80% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(-3deg); } 100% { opacity: 0; transform: translate(-50%, -80%) scale(.9) rotate(-3deg); } }
-#stamp { position: absolute; z-index: 20; top: 42%; left: 50%; font-family: 'Lilita One', sans-serif; font-size: 5.5rem; color: var(--yellow); text-shadow: var(--ol); opacity: 0; pointer-events: none; white-space: nowrap; }
+#stamp { position: absolute; z-index: 20; top: 42%; left: 50%; font-family: 'Lilita One', sans-serif; font-size: min(5.5rem, 12vw); color: var(--yellow); text-shadow: var(--ol); opacity: 0; pointer-events: none; white-space: nowrap; }
 #stamp.show { animation: stamp 1s cubic-bezier(.2, .9, .3, 1) forwards; }
 @keyframes stamp { 0% { opacity: 0; transform: translate(-50%, -50%) scale(3) rotate(-14deg); } 18% { opacity: 1; transform: translate(-50%, -50%) scale(.9) rotate(-8deg); } 28% { transform: translate(-50%, -50%) scale(1.05) rotate(-8deg); } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -50%) scale(1) rotate(-8deg); } }
 
@@ -356,7 +356,7 @@ kbd { display: inline-block; font-family: 'Lilita One', sans-serif; font-size: .
 
 /* results */
 .result .modal-card { width: min(27rem, 92vw); padding-top: 1.6rem; }
-.res-title { font-family: 'Lilita One', sans-serif; font-size: 2.8rem; color: var(--yellow); text-shadow: var(--ol); transform: rotate(-3deg); margin: -3.2rem 0 .3rem; white-space: nowrap; }
+.res-title { font-family: 'Lilita One', sans-serif; font-size: min(2.8rem, 9vw); color: var(--yellow); text-shadow: var(--ol); transform: rotate(-3deg); margin: -3.2rem 0 .3rem; white-space: nowrap; }
 .res-title.fail { color: #ff8fa3; }
 .stars { display: flex; justify-content: center; gap: .3rem; margin-bottom: .2rem; }
 .stars .st { width: 3.6rem; height: 3.6rem; opacity: 0; animation: starpop .45s cubic-bezier(.2, 1.6, .4, 1) forwards; animation-delay: calc(.3s + var(--i) * .22s); }
@@ -377,6 +377,8 @@ kbd { display: inline-block; font-family: 'Lilita One', sans-serif; font-size: .
 .res-gift { display: flex; align-items: center; gap: .4rem; max-width: 16rem; margin: 1rem auto 0; }
 .res-gift .sb-ic { width: 2.2rem; height: 2.2rem; flex: none; }
 .res-gift .gift-bar { flex: 1; }
+.next-up { margin: .9rem auto 0; display: inline-block; padding: .25rem .9rem; border-radius: 1rem; background: #fff; border: .16rem solid var(--ink); font-size: .9rem; font-weight: 700; color: #7b6a93; }
+.next-up b { font-family: 'Lilita One', sans-serif; font-weight: 400; color: var(--gc); text-shadow: 0 .06em 0 var(--ink); }
 
 /* toast */
 .toast { position: absolute; z-index: 60; top: 1rem; left: 50%; transform: translate(-50%, -6rem); display: flex; align-items: center; gap: .4rem; padding: .4rem 1.2rem .4rem .5rem; border-radius: 2rem; background: #fff; border: .2rem solid var(--ink); box-shadow: 0 .35rem 0 var(--ink); font-family: 'Lilita One', sans-serif; font-size: 1.4rem; transition: transform .35s cubic-bezier(.2, 1.5, .4, 1); white-space: nowrap; }
@@ -411,3 +413,19 @@ body.fever .goal-chip { animation: feverhue 1s linear infinite; }
   .modal.drawer.open .modal-card { transform: translateY(0); }
   .days { grid-template-columns: repeat(4, 1fr); }
 }
+
+/* ------------------------------------------------- marketing capture mode */
+.cover-mode #hud, .cover-mode #home, .cover-mode #floats, .cover-mode #modals, .cover-mode .toast, .cover-mode #banner, .cover-mode #stamp { display: none !important; }
+.cover-title { position: absolute; font-family: 'Lilita One', sans-serif; line-height: .8; text-align: center; transform: rotate(-5deg); }
+.cover-title span { display: block; text-shadow: 0 .09em 0 #2a1740, .06em .06em 0 #2a1740, -.06em .06em 0 #2a1740, .06em -.06em 0 #2a1740, -.06em -.06em 0 #2a1740, .08em 0 0 #2a1740, -.08em 0 0 #2a1740, 0 -.08em 0 #2a1740, 0 .17em 0 #2a1740, 0 .2em .25em rgba(42,23,64,.35); }
+.cover-title .l1 { color: #fff; letter-spacing: .05em; }
+.cover-title .l2 { color: #ffd23f; }
+.cover-title .l2::after { content: ''; display: block; height: .12em; width: 72%; margin: .08em auto 0; border-radius: 1em; background: #ff5fa2; box-shadow: 0 0 0 .04em #2a1740, 0 .05em 0 .04em #2a1740; }
+.cover-landscape .cover-title { left: 6%; top: 13%; }
+.cover-landscape .cover-title .l1 { font-size: 15vh; }
+.cover-landscape .cover-title .l2 { font-size: 21vh; }
+.cover-portrait .cover-title, .cover-square .cover-title { left: 50%; top: 4%; transform: translateX(-50%) rotate(-5deg); }
+.cover-portrait .cover-title .l1 { font-size: 17vw; }
+.cover-portrait .cover-title .l2 { font-size: 23vw; }
+.cover-square .cover-title .l1 { font-size: 13vw; }
+.cover-square .cover-title .l2 { font-size: 17.5vw; }

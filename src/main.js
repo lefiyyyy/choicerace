@@ -9,6 +9,7 @@ import { Audio } from './audio.js';
 import { Game } from './game.js';
 import { UI } from './ui.js';
 import { CONFIG } from './config.js';
+import { startCover } from './cover.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -66,6 +67,9 @@ async function boot() {
   await sleep(16);
   ui.attach(game);
   game.loadLevel(Save.data.level);
+  // marketing capture mode (covers / preview video opening frame)
+  const cover = new URLSearchParams(location.search).get('cover');
+  if (cover) startCover(game, cover);
   setLoad(100, 'Ready!');
   SDK.reportProgress(((Save.data.level - 1) / CONFIG.FINISH_LEVEL_FOR_100) * 100);
   SDK.loadingStop();
