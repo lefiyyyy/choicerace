@@ -45,6 +45,7 @@ export class LevelView {
     this.buildGates();
     this.buildWalls();
     this.buildObstacles(theme);
+    this.buildKeys();
     this.buildFinish(theme);
   }
 
@@ -428,6 +429,27 @@ export class LevelView {
     });
   }
 
+  buildKeys() {
+    const mat = toon('#ffffff', { vertexColors: true, rim: 0.6 });
+    const ringMat = this.own(new THREE.MeshBasicMaterial({ color: '#fff3b0', transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide }));
+    const ringGeo = this.own(new THREE.RingGeometry(0.55, 0.75, 32));
+    this.spec.keys.forEach((k) => {
+      const g = new THREE.Group();
+      g.position.set(k.x, 1.3, -k.d);
+      const m = new THREE.Mesh(MODELS.key, mat);
+      m.scale.setScalar(1.6);
+      m.castShadow = this.quality.shadows;
+      g.add(m);
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      g.add(ring);
+      this.root.add(g);
+      k.group = g;
+      k.model = m;
+      k.ring = ring;
+      k.taken = false;
+    });
+  }
+
   padTexture(kind) {
     const c = document.createElement('canvas');
     c.width = 128;
@@ -735,6 +757,14 @@ export class LevelView {
     // pads scroll
     S.pads.forEach((p) => {
       p.tex.offset.y += dt * (p.kind === 'gym' ? 1.2 : -1.2);
+    });
+    // keys
+    S.keys.forEach((k) => {
+      if (k.taken) return;
+      k.group.position.y = 1.35 + Math.sin(t * 2.6) * 0.18;
+      k.model.rotation.y = t * 2.2;
+      k.ring.rotation.z = t;
+      k.ring.scale.setScalar(1 + Math.sin(t * 5) * 0.08);
     });
     // power-ups
     S.powers.forEach((p) => {

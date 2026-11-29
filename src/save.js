@@ -18,6 +18,13 @@ function defaults() {
     missions: { day: '', list: [], bonusClaimed: false },
     gift: 0,
     giftsOpened: 0,
+    keys: 0,
+    hat: 'none',
+    hats: ['none'],
+    dye: 'none',
+    dyes: ['none'],
+    chestsOpened: 0,
+    nonstop: true,
     bossesBeaten: 0,
     worldsSeen: 0,
     featuresSeen: [],
@@ -70,6 +77,9 @@ export const Save = {
     if (!d.owned.includes('bella')) d.owned.push('bella');
     if (!d.owned.includes('benny')) d.owned.push('benny');
     if (!d.owned.includes(d.skin)) d.skin = 'bella';
+    if (!d.hats.includes(d.hat)) d.hat = 'none';
+    if (!d.dyes.includes(d.dye)) d.dye = 'none';
+    d.keys = Math.max(0, Math.min(3, d.keys | 0));
     return d;
   },
 

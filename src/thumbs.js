@@ -49,8 +49,8 @@ export function itemThumb(key, size = 128) {
   return url;
 }
 
-export function skinThumb(skin, size = 192, weight = 55) {
-  const id = `skin:${skin.id}:${size}:${weight}`;
+export function skinThumb(skin, size = 192, weight = 55, framing = 'body') {
+  const id = `skin:${skin.id}:${skin.acc.join('+')}:${skin.top}:${skin.bottom}:${size}:${weight}:${framing}`;
   if (cache[id]) return cache[id];
   setup();
   R.setSize(size, size, false);
@@ -60,8 +60,13 @@ export function skinThumb(skin, size = 192, weight = 55) {
   ch.time = 4.5; // pose without wave
   ch.update(1 / 60);
   scene.add(ch.root);
-  cam.position.set(0.9, 1.5, 4.2);
-  cam.lookAt(0, 1.15, 0);
+  if (framing === 'head') {
+    cam.position.set(0.35, 2.02, 1.25);
+    cam.lookAt(0, 1.92, 0);
+  } else {
+    cam.position.set(0.9, 1.5, 4.6);
+    cam.lookAt(0, 1.08, 0);
+  }
   R.setClearColor(0x000000, 0);
   R.render(scene, cam);
   const url = R.domElement.toDataURL('image/png');

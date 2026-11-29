@@ -43,12 +43,12 @@ export const SKINS = [
   { id: 'bo', name: 'Beach Bo', gender: 'boy', skin: '#f0c19c', hair: '#f5d36b', hairStyle: 'short', top: '#ff7ab8', bottom: '#29c5c5', dress: false, shoes: '#ff9f1c', acc: ['shades'], unlock: 'coins', price: 1200 },
   { id: 'pia', name: 'Princess Pia', gender: 'girl', skin: '#f7cfb2', hair: '#ffd34d', hairStyle: 'long', top: '#ff8fd0', bottom: '#ff8fd0', dress: true, shoes: '#c04dff', acc: ['crown'], unlock: 'coins', price: 2000 },
   { id: 'nori', name: 'Ninja Nori', gender: 'girl', skin: '#f2c8a0', hair: '#141018', hairStyle: 'ponytail', top: '#2b2540', bottom: '#2b2540', dress: false, shoes: '#2b2540', acc: ['headband'], accColor: '#ff3355', unlock: 'coins', price: 3000 },
-  { id: 'max', name: 'Super Snack', gender: 'boy', skin: '#e6b18c', hair: '#3a2416', hairStyle: 'spiky', top: '#ff3b3b', bottom: '#2f62ff', dress: false, shoes: '#ffd23f', acc: ['cape', 'mask'], accColor: '#ffd23f', unlock: 'coins', price: 4500 },
+  { id: 'max', name: 'Super Snack', gender: 'boy', skin: '#e6b18c', hair: '#3a2416', hairStyle: 'spiky', top: '#ff3b3b', bottom: '#2f62ff', dress: false, shoes: '#ffd23f', acc: ['cape'], accColor: '#ffd23f', unlock: 'coins', price: 4500 },
   { id: 'sora', name: 'Sumo Sora', gender: 'boy', skin: '#f3c7a0', hair: '#141018', hairStyle: 'topknot', top: '#f3c7a0', bottom: '#5b3ccf', dress: false, shoes: '#f3c7a0', acc: ['mawashi'], accColor: '#5b3ccf', unlock: 'boss', bossLevel: 10, price: 0 },
   { id: 'vera', name: 'Viking Vera', gender: 'girl', skin: '#fad9c0', hair: '#ff8c3a', hairStyle: 'braids', top: '#6d8cff', bottom: '#7a4b2a', dress: false, shoes: '#7a4b2a', acc: ['vikinghelm'], unlock: 'coins', price: 6500 },
   { id: 'ace', name: 'Astro Ace', gender: 'boy', skin: '#d99c74', hair: '#1d1410', hairStyle: 'short', top: '#f4f6ff', bottom: '#f4f6ff', dress: false, shoes: '#ff6b2c', acc: ['astrohelm'], unlock: 'coins', price: 9000 },
-  { id: 'bea', name: 'Busy Bea', gender: 'girl', skin: '#f7cfae', hair: '#2b1b14', hairStyle: 'bob', top: '#ffd21f', bottom: '#2b2540', dress: true, shoes: '#2b2540', acc: ['antennae', 'stripes'], unlock: 'gift', price: 0 },
-  { id: 'dex', name: 'Disco Dex', gender: 'boy', skin: '#8d5a3b', hair: '#1d1410', hairStyle: 'afro', top: '#b14dff', bottom: '#b14dff', dress: false, shoes: '#ffffff', acc: ['shades'], unlock: 'gift', price: 0 },
+  { id: 'bea', name: 'Busy Bea', gender: 'girl', skin: '#f7cfae', hair: '#2b1b14', hairStyle: 'bob', top: '#ffd21f', bottom: '#2b2540', dress: true, shoes: '#2b2540', acc: ['antennae', 'stripes'], unlock: 'chest', price: 0 },
+  { id: 'dex', name: 'Disco Dex', gender: 'boy', skin: '#8d5a3b', hair: '#1d1410', hairStyle: 'afro', top: '#b14dff', bottom: '#b14dff', dress: false, shoes: '#ffffff', acc: ['shades'], unlock: 'chest', price: 0 },
   { id: 'goldie', name: 'Golden Goldie', gender: 'girl', skin: '#f7c9a6', hair: '#ffef9a', hairStyle: 'bun', top: '#ffc93c', bottom: '#ffc93c', dress: true, shoes: '#ffe680', acc: ['crown'], unlock: 'daily', price: 0, shiny: true },
 ];
 
@@ -135,3 +135,63 @@ export const FEATURES = [
   { level: 12, id: 'gaps', title: 'Tight Squeeze', text: 'Too wide for the gap? It squeezes the snacks right out of you!', icon: 'gap' },
   { level: 13, id: 'mystery', title: 'Mystery Gates', text: 'Purple gates are a gamble. Feeling lucky?', icon: 'mystery' },
 ];
+
+// Hats: any hat fits any runner. Cheap ones keep something always affordable.
+export const HATS = [
+  { id: 'none', name: 'No Hat', price: 0 },
+  { id: 'cap', name: 'Ball Cap', price: 120, color: '#ff4d6d' },
+  { id: 'headband', name: 'Sweatband', price: 150, color: '#3ddc97' },
+  { id: 'flower', name: 'Hibiscus', price: 220, color: '#ff5fa2' },
+  { id: 'partyhat', name: 'Party Hat', price: 300, color: '#5ac8fa' },
+  { id: 'shades', name: 'Cool Shades', price: 380 },
+  { id: 'bunny', name: 'Bunny Ears', price: 520, color: '#ffffff' },
+  { id: 'chefhat', name: 'Chef Hat', price: 650 },
+  { id: 'antennae', name: 'Bug Antennae', price: 800 },
+  { id: 'vikinghelm', name: 'Viking Helm', price: 1100 },
+  { id: 'halo', name: 'Halo', price: 1500, chestOnly: false },
+  { id: 'crown', name: 'Royal Crown', price: 2400 },
+  { id: 'astrohelm', name: 'Space Helmet', price: 3200 },
+];
+export const HEAD_ACC = ['headband', 'chefhat', 'crown', 'shades', 'vikinghelm', 'astrohelm', 'antennae', 'cap', 'partyhat', 'bunny', 'flower', 'halo', 'mask'];
+
+// Outfit colours ("dyes") recolour the current runner's clothes.
+export const DYES = [
+  { id: 'none', name: 'Original', price: 0 },
+  { id: 'cherry', name: 'Cherry', price: 90, top: '#ff3355', bottom: '#ff3355' },
+  { id: 'bubblegum', name: 'Bubblegum', price: 110, top: '#ff8fd0', bottom: '#ff8fd0' },
+  { id: 'mint', name: 'Mint', price: 130, top: '#3ddc97', bottom: '#2a9d74' },
+  { id: 'ocean', name: 'Ocean', price: 160, top: '#2f8cff', bottom: '#1f3b73' },
+  { id: 'sunny', name: 'Sunny', price: 190, top: '#ffd23f', bottom: '#ff8c42' },
+  { id: 'grape', name: 'Grape', price: 240, top: '#9b5cff', bottom: '#5b3ccf' },
+  { id: 'noir', name: 'Noir', price: 320, top: '#2b2540', bottom: '#141018' },
+  { id: 'candy', name: 'Candy Stripe', price: 450, top: '#ffffff', bottom: '#ff5fa2' },
+  { id: 'gold', name: 'Gold Rush', price: 900, top: '#ffc93c', bottom: '#e0a21c', shiny: true },
+];
+
+// Chests: bought with coins, earned from levels or opened with keys.
+export const CHESTS = {
+  wood: { name: 'Snack Chest', price: 280, color: '#c07a3a', trim: '#ffd23f', coins: [70, 160], items: 1, itemChance: 0.45, skinChance: 0 },
+  silver: { name: 'Silver Chest', price: 750, color: '#b9c6e0', trim: '#5ac8fa', coins: [160, 360], items: 2, itemChance: 0.7, skinChance: 0.06 },
+  gold: { name: 'Golden Chest', price: 1900, color: '#ffc93c', trim: '#ff5fa2', coins: [380, 800], items: 2, itemChance: 1, skinChance: 0.22 },
+  key: { name: 'Key Chest', price: 0, color: '#9b5cff', trim: '#ffd23f', coins: [40, 260], items: 1, itemChance: 0.12, skinChance: 0.03 },
+};
+
+// the runner's final look: skin + equipped hat + outfit dye
+export function lookFor(skinId, hatId = 'none', dyeId = 'none') {
+  const skin = SKINS.find((x) => x.id === skinId) || SKINS[0];
+  const look = { ...skin, acc: [...skin.acc] };
+  const hat = HATS.find((h) => h.id === hatId);
+  if (hat && hat.id !== 'none') {
+    look.acc = look.acc.filter((a) => !HEAD_ACC.includes(a));
+    look.acc.push(hat.id);
+    look.hatColor = hat.color;
+  }
+  const dye = DYES.find((d) => d.id === dyeId);
+  if (dye && dye.id !== 'none') {
+    look.top = dye.top;
+    look.bottom = dye.bottom;
+    if (dye.shiny) look.shiny = true;
+    if (look.acc.includes('stripes')) look.acc = look.acc.filter((a) => a !== 'stripes');
+  }
+  return look;
+}

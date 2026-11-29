@@ -57,6 +57,7 @@ export function generateLevel(level) {
     pads: [],
     ramps: [],
     powers: [],
+    keys: [],
   };
   if (goal === 'scale') spec.goal.target = 5 * ri(16, Math.min(40, 20 + level)); // 80..200, gentler early on
   if (goal === 'boss') spec.goal.target = bossWeight(level);
@@ -268,13 +269,27 @@ export function generateLevel(level) {
   // ensure a gate right before the finish for a last-second decision
   if (has(2)) spec.gates.push({ d: length - 12, opts: gateOptions() });
 
+  // keys for the Key Chest Room (3 keys = bonus room)
+  const nKeys = level % 4 === 2 ? 2 : 1;
+  for (let i = 0; i < nKeys; i++) {
+    for (let tries = 0; tries < 20; tries++) {
+      const kd = length * (0.3 + R() * 0.55);
+      const kx = pick([-2.4, 0, 2.4]);
+      const bad = spec.walls.some((w) => Math.abs(kd - w.d) < 3) || spec.gates.some((g) => Math.abs(kd - g.d) < 3) || spec.gaps.some((g) => Math.abs(kd - g.d) < 3) || spec.keys.some((k) => Math.abs(kd - k.d) < 25);
+      if (!bad) {
+        spec.keys.push({ d: kd, x: kx });
+        break;
+      }
+    }
+  }
   // clean overlaps: drop food/coins that sit inside walls, gaps or too close to gates
   const blocked = (x, dd) =>
     spec.walls.some((w) => Math.abs(dd - w.d) < 1.6 && x > w.x0 - 0.5 && x < w.x1 + 0.5) ||
     spec.gaps.some((g) => Math.abs(dd - g.d) < 1.8) ||
     spec.gates.some((g) => Math.abs(dd - g.d) < 1.4) ||
     spec.ramps.some((r) => dd > r.d - 1.5 && dd < r.d + 2.5 && Math.abs(x - r.x) < 1.6) ||
-    spec.pads.some((p) => dd > p.d - 1 && dd < p.d + p.len + 1);
+    spec.pads.some((p) => dd > p.d - 1 && dd < p.d + p.len + 1) ||
+    spec.keys.some((k) => Math.abs(dd - k.d) < 1.2 && Math.abs(x - k.x) < 1.2);
   spec.items = spec.items.filter((it) => it.d < length - 4 && !blocked(it.x, it.d));
   spec.coins = spec.coins.filter((c) => c.d < length - 4 && (c.y > 2 || !blocked(c.x, c.d)));
   spec.items.sort((a, b) => a.d - b.d);

@@ -158,6 +158,16 @@ export function buildModels() {
     p.push(part(sg, '#fff3b0', {}));
     MODELS.coin = build(p);
   }
+  // --- KEY ---
+  {
+    const p = [];
+    p.push(part(new THREE.TorusGeometry(0.17, 0.055, 10, 24), '#ffc93c', { p: [0, 0.22, 0] }));
+    p.push(part(cyl(0.045, 0.045, 0.5, 10), '#ffc93c', { p: [0, -0.15, 0] }));
+    p.push(part(new THREE.BoxGeometry(0.14, 0.06, 0.06), '#ffb72e', { p: [0.07, -0.32, 0] }));
+    p.push(part(new THREE.BoxGeometry(0.1, 0.06, 0.06), '#ffb72e', { p: [0.05, -0.2, 0] }));
+    p.push(part(sph(0.07, 10, 8), '#ff5fa2', { p: [0, 0.22, 0], s: [1, 1, 0.6] }));
+    MODELS.key = build(p);
+  }
   // --- GEM (fever / bonus) ---
   MODELS.gem = build([part(new THREE.OctahedronGeometry(0.28, 0), '#ff5fd2', { s: [1, 1.3, 1] })]);
 
@@ -295,3 +305,39 @@ export const FOOD_COLORS = {
   carrot: ['#ff8a1f', '#45c24f'],
   melon: ['#ff4f6a', '#3fbf55'],
 };
+
+// treasure chests (closed / open) for menus and the key room
+export function chestModel(type, open) {
+  const key = `chest_${type}${open ? '_open' : ''}`;
+  if (MODELS[key]) return MODELS[key];
+  const C = {
+    wood: ['#c07a3a', '#8a5128', '#ffd23f'],
+    silver: ['#b9c6e0', '#7f8db0', '#5ac8fa'],
+    gold: ['#ffc93c', '#e0a21c', '#ff5fa2'],
+    key: ['#9b5cff', '#6b3ccf', '#ffd23f'],
+  }[type] || ['#c07a3a', '#8a5128', '#ffd23f'];
+  const p = [];
+  p.push(part(new THREE.BoxGeometry(1.2, 0.62, 0.8), C[0], { p: [0, 0.31, 0] }));
+  for (const x of [-0.42, 0.42]) p.push(part(new THREE.BoxGeometry(0.12, 0.64, 0.84), C[2], { p: [x, 0.31, 0] }));
+  p.push(part(new THREE.BoxGeometry(1.24, 0.08, 0.84), C[1], { p: [0, 0.62, 0] }));
+  const lid = [];
+  lid.push(part(new THREE.CylinderGeometry(0.4, 0.4, 1.2, 20, 1, false, 0, Math.PI), C[0], { r: [0, 0, Math.PI / 2], s: [1, 1, 1] }));
+  for (const x of [-0.42, 0.42]) lid.push(part(new THREE.CylinderGeometry(0.42, 0.42, 0.12, 20, 1, false, 0, Math.PI), C[2], { p: [x, 0, 0], r: [0, 0, Math.PI / 2] }));
+  // lid hinge at the back edge (z = -0.4)
+  const lidGeo = build(lid);
+  if (open) {
+    lidGeo.translate(0, 0, 0.4);
+    lidGeo.rotateX(-1.9);
+    lidGeo.translate(0, 0.66, -0.4);
+  } else lidGeo.translate(0, 0.66, 0);
+  p.push(lidGeo);
+  p.push(part(new THREE.BoxGeometry(0.2, 0.26, 0.08), C[2], { p: [0, open ? 0.5 : 0.62, 0.42] }));
+  p.push(part(sph(0.05, 8, 6), '#2a1740', { p: [0, open ? 0.48 : 0.6, 0.47] }));
+  if (open) {
+    p.push(part(sph(0.5, 16, 10), '#ffe680', { p: [0, 0.6, 0], s: [1, 0.35, 0.65] }));
+    for (let i = 0; i < 7; i++) p.push(part(cyl(0.12, 0.12, 0.04, 14), '#ffc93c', { p: [-0.36 + i * 0.12, 0.75 + (i % 2) * 0.05, -0.05 + (i % 3) * 0.08], r: [Math.PI / 2 - 0.4, 0, (i - 3) * 0.2] }));
+  }
+  const g = build(p);
+  MODELS[key] = g;
+  return g;
+}

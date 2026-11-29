@@ -2,12 +2,13 @@
 // UI + meta-progression controller: HUD, home, results, wardrobe, upgrades,
 // daily streak, lucky wheel, missions, gifts, settings, pause.
 // ---------------------------------------------------------------------------
-import { CONFIG, SKINS, UPGRADES, upgradeCost, DAILY_REWARDS, WHEEL, WHEEL_COOLDOWN_MS, MISSION_TYPES, GOALS, FEATURES, WORLDS, worldIndexOf, worldOf, sizeTier } from './config.js';
+import { CONFIG, SKINS, UPGRADES, upgradeCost, DAILY_REWARDS, WHEEL, WHEEL_COOLDOWN_MS, MISSION_TYPES, GOALS, FEATURES, WORLDS, worldIndexOf, worldOf, sizeTier, HATS, DYES, CHESTS, lookFor } from './config.js';
 import { Save, todayKey, dayDiff } from './save.js';
 import { SDK } from './sdk.js';
 import { Audio } from './audio.js';
 import { ICON } from './icons.js';
 import { itemThumb, skinThumb } from './thumbs.js';
+import { chestModel } from './scene/models.js';
 import { rng, goalFor, bossWeight } from './level.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -24,6 +25,8 @@ const fmt = (n) => {
   return String(n);
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const KEY_SVG = '<svg viewBox="0 0 48 48" class="ico"><circle cx="15" cy="17" r="10" fill="#ffd23f" stroke="#2a1740" stroke-width="3.5"/><circle cx="15" cy="17" r="3.5" fill="#2a1740"/><path d="M22 22 L41 41 M33 33 L38 28 M37 37 L41 33" stroke="#2a1740" stroke-width="7" stroke-linecap="round"/><path d="M22 22 L41 41 M33 33 L38 28 M37 37 L41 33" stroke="#ffd23f" stroke-width="3.5" stroke-linecap="round"/></svg>';
+const FREE_CHEST_MS = 2 * 60 * 60 * 1000;
 
 export class UI {
   constructor() {
@@ -40,6 +43,14 @@ export class UI {
     document.body.classList.add('dev-' + this.device);
     this.coinImg = itemThumb('coin', 96);
     this.foodImg = { burger: itemThumb('burger', 128), broccoli: itemThumb('broccoli', 128), coin: this.coinImg, donut: itemThumb('donut', 128) };
+    this.chestImg = {};
+    this.chestOpenImg = {};
+    for (const t of ['wood', 'silver', 'gold', 'key']) {
+      chestModel(t, false);
+      chestModel(t, true);
+      this.chestImg[t] = itemThumb('chest_' + t, 160);
+      this.chestOpenImg[t] = itemThumb('chest_' + t + '_open', 160);
+    }
     this.buildHud();
     this.buildHome();
     this.floats = $('#floats');
@@ -80,6 +91,7 @@ export class UI {
         </div>
         <div class="goal-chip" id="hud-goal"></div>
         <div class="coin-pill hud-coins"><img src="${this.coinImg}" alt=""><b id="hud-coins">0</b></div>
+        <div class="key-pill hud-keys" id="hud-keys"></div>
         <div class="combo" id="hud-combo"><b>x0</b><span>COMBO</span><i><em></em></i></div>
         <div class="wbadge" id="wbadge"><b>50</b><span>SNACKY</span></div>
         <div class="fever-frame" id="fever"></div>
@@ -258,14 +270,22 @@ export class UI {
       <div id="home" class="hidden">
         <div class="home-top">
           <button class="btn-icon" data-act="settings" aria-label="Settings">${ICON.gear}</button>
-          <div class="coin-pill big" id="home-coins"><img src="${this.coinImg}" alt=""><b>0</b></div>
+          <div class="top-right">
+            <div class="key-pill" id="home-keys"></div>
+            <div class="coin-pill big" id="home-coins"><img src="${this.coinImg}" alt=""><b>0</b></div>
+          </div>
         </div>
         <div class="logo" aria-label="Belly Blitz"><span class="l1">BELLY</span><span class="l2">BLITZ</span></div>
         <div class="level-card" id="level-card"></div>
         <div class="side side-left" id="side-left"></div>
         <div class="side side-right" id="side-right"></div>
-        <div class="start-hint" id="start-hint"><div class="hand">${ICON.hand}</div><span class="hint-text"></span></div>
+        <div class="play-zone">
+          <button class="btn btn-play" id="play-btn"><span>PLAY</span></button>
+          <button class="nonstop" id="nonstop-btn"><i></i><span>NONSTOP</span></button>
+        </div>
+        <div class="start-hint" id="start-hint"><span class="hint-text"></span></div>
         <div class="upgrades" id="upgrades"></div>
+        <div class="countdown hidden" id="countdown"><div class="cd-card"><small id="cd-title"></small><b id="cd-num">3</b><button class="btn btn-ghost small" id="cd-stop">STAY IN MENU</button></div></div>
       </div>`);
     this.root.appendChild(home);
     this.homeEl = home;
@@ -273,6 +293,76 @@ export class UI {
       Audio.play('click');
       this.openSettings();
     });
+    $('#play-btn', home).addEventListener('click', () => {
+      Audio.play('click');
+      this.cancelCountdown();
+      this.requestStart();
+    });
+    $('#nonstop-btn', home).addEventListener('click', () => {
+      Save.data.nonstop = !Save.data.nonstop;
+      Save.save();
+      Audio.play('click');
+      this.renderNonstop();
+      this.toast(Save.data.nonstop ? 'NONSTOP ON: levels chain automatically' : 'NONSTOP OFF', false);
+    });
+    $('#cd-stop', home).addEventListener('click', () => {
+      Audio.play('back');
+      this.cancelCountdown();
+    });
+  }
+
+  renderNonstop() {
+    $('#nonstop-btn').classList.toggle('on', !!Save.data.nonstop);
+  }
+
+  keysHtml(n) {
+    return [0, 1, 2].map((i) => `<i class="${i < n ? 'on' : ''}">${KEY_SVG}</i>`).join('');
+  }
+
+  keyPickup(n) {
+    const k = $('#hud-keys');
+    k.innerHTML = this.keysHtml(n);
+    k.classList.remove('bump');
+    void k.offsetWidth;
+    k.classList.add('bump');
+    this.showBanner(n >= 3 ? 'KEY ROOM UNLOCKED!' : 'KEY!', 'power');
+  }
+
+  // ---- what is coming up: next 6 levels as a little road
+  roadHtml(lvl) {
+    const d = Save.data;
+    let html = '';
+    const chestIn = Math.max(1, Math.ceil((100 - d.gift) / 34));
+    for (let i = 0; i < 6; i++) {
+      const L = lvl + i;
+      let ic = '';
+      let cls = '';
+      if (L % 5 === 0) {
+        ic = ICON.boss;
+        cls = 'boss';
+      } else if (worldIndexOf(L) > worldIndexOf(L - 1)) {
+        ic = ICON.star;
+        cls = 'world';
+      } else if (i + 1 === chestIn) {
+        ic = `<img src="${this.chestImg.gold}" alt="">`;
+        cls = 'chest';
+      }
+      html += `<div class="rd ${i === 0 ? 'now' : ''} ${cls}"><b>${L}</b>${ic ? `<span>${ic}</span>` : ''}</div>`;
+      if (i < 5) html += '<i class="rd-line"></i>';
+    }
+    return `<div class="road">${html}</div>`;
+  }
+
+  // cheapest thing the player can buy right now (keeps a goal in sight)
+  bestBuy() {
+    const d = Save.data;
+    const opts = [];
+    HATS.forEach((h) => h.id !== 'none' && !d.hats.includes(h.id) && opts.push({ kind: 'hat', name: h.name, price: h.price }));
+    DYES.forEach((x) => x.id !== 'none' && !d.dyes.includes(x.id) && opts.push({ kind: 'dye', name: x.name + ' outfit', price: x.price }));
+    SKINS.forEach((x) => x.unlock === 'coins' && !d.owned.includes(x.id) && opts.push({ kind: 'skin', name: x.name, price: x.price, skin: x }));
+    opts.sort((a, b) => a.price - b.price);
+    const can = opts.filter((o) => o.price <= d.coins);
+    return { can: can.length, cheapest: opts.find((o) => o.price > d.coins) || null, top: can[can.length - 1] || null };
   }
 
   onLevelLoaded(spec) {
@@ -300,17 +390,19 @@ export class UI {
     this.hudEl.classList.add('hidden');
     this.homeEl.classList.remove('hidden');
     $('#home-coins b').textContent = fmt(d.coins);
+    $('#home-keys').innerHTML = this.keysHtml(d.keys);
     const g = GOALS[spec.goal.type];
     const first = d.level === 1 && d.stats.levels === 0;
     const world = spec.theme;
     const icon = g.icon === 'burger' || g.icon === 'broccoli' ? `<img src="${this.foodImg[g.icon]}" alt="">` : ICON[g.icon];
     $('#level-card').innerHTML = `
       <div class="lc-top"><span class="lc-lvl">LEVEL ${spec.level}</span><span class="lc-world">${world.name}</span></div>
-      <div class="lc-goal" style="--gc:${g.color}"><span class="goal-ic">${icon}</span><div><b>${g.title.replace('{t}', spec.goal.target)}</b><small>${g.sub.replace('{t}', spec.goal.target)}</small></div></div>`;
+      <div class="lc-goal" style="--gc:${g.color}"><span class="goal-ic">${icon}</span><div><b>${g.title.replace('{t}', spec.goal.target)}</b><small>${g.sub.replace('{t}', spec.goal.target)}</small></div></div>
+      ${first ? '' : this.roadHtml(spec.level)}`;
     const desktop = this.device === 'desktop';
-    $('#start-hint .hint-text').innerHTML = desktop ? `CLICK &amp; DRAG<small>or use the arrow keys / ${this.keyA} ${this.keyD}</small>` : 'HOLD &amp; DRAG TO RUN';
+    $('#start-hint .hint-text').innerHTML = desktop ? `or drag / use the arrow keys / ${this.keyA} ${this.keyD}` : 'or hold &amp; drag to run';
     this.homeEl.classList.toggle('first', first);
-    // progressive reveal: keep the very first session focused on playing
+    this.renderNonstop();
     const showMeta = d.level >= 2 || d.stats.levels > 0;
     const showDaily = d.level >= 3;
     const left = $('#side-left');
@@ -318,12 +410,17 @@ export class UI {
     left.innerHTML = '';
     right.innerHTML = '';
     if (showMeta) {
-      left.appendChild(this.sideBtn('wardrobe', ICON.shirt, 'Skins', this.skinBadge()));
-      const nxt = this.nextSkinGoal();
-      if (nxt) {
-        const pct = Math.min(100, (d.coins / nxt.price) * 100);
-        left.appendChild(el(`<div class="next-unlock"><img src="${skinThumb(nxt, 96)}" alt=""><div><small>NEXT: ${nxt.name}</small><i><em style="width:${pct}%"></em></i><b>${fmt(Math.min(d.coins, nxt.price))}/${fmt(nxt.price)}</b></div></div>`));
+      const bb = this.bestBuy();
+      const shop = this.sideBtn('shop', ICON.shirt, 'Shop', bb.can > 0);
+      if (bb.can > 0) shop.appendChild(el(`<span class="can-buy">${bb.can} TO BUY!</span>`));
+      left.appendChild(shop);
+      const tgt = bb.cheapest;
+      if (tgt) {
+        const pct = Math.min(100, (d.coins / tgt.price) * 100);
+        const img = tgt.skin ? skinThumb(lookFor(tgt.skin.id), 96) : tgt.kind === 'hat' ? this.foodImg.donut : this.coinImg;
+        left.appendChild(el(`<div class="next-unlock"><img src="${img}" alt=""><div><small>NEXT: ${tgt.name}</small><i><em style="width:${pct}%"></em></i><b>${fmt(d.coins)}/${fmt(tgt.price)}</b></div></div>`));
       }
+      left.appendChild(this.sideBtn('chests', `<img src="${this.chestImg.wood}" alt="">`, this.freeChestReady() ? 'Free Chest' : 'Chests', this.freeChestReady()));
       right.appendChild(this.giftWidget());
     }
     if (showDaily) {
@@ -334,21 +431,58 @@ export class UI {
     $$('[data-open]', this.homeEl).forEach((b) =>
       b.addEventListener('click', () => {
         Audio.play('click');
+        this.cancelCountdown();
         const k = b.dataset.open;
-        if (k === 'wardrobe') this.openWardrobe();
+        if (k === 'shop') this.openShop('runners');
+        if (k === 'chests') this.openShop('chests');
         if (k === 'missions') this.openMissions();
         if (k === 'wheel') this.openWheel();
         if (k === 'daily') this.openDaily();
       })
     );
     this.renderUpgrades(showMeta);
-    // queued popups: feature intro / world / daily
-    this.homePopups();
+    this.homePopups().then(() => this.maybeAutoStart());
     clearInterval(this.homeTimer);
     this.homeTimer = setInterval(() => {
       const w = $('[data-open=wheel] .sb-label', this.homeEl);
       if (w) w.textContent = this.wheelReady() ? 'Free Spin' : this.wheelTimer();
     }, 1000);
+  }
+
+  // NONSTOP: chain straight into the next level after a short countdown
+  maybeAutoStart() {
+    if (!this.autoNext || !Save.data.nonstop) return;
+    this.autoNext = false;
+    if (this.game.state !== 'home' || this.modalOpen()) return;
+    const cd = $('#countdown');
+    cd.classList.remove('hidden');
+    const g = GOALS[this.spec.goal.type];
+    $('#cd-title').textContent = `LEVEL ${this.spec.level} · ${g.title.replace('{t}', this.spec.goal.target)}`;
+    let n = 3;
+    $('#cd-num').textContent = n;
+    Audio.play('tick', 4);
+    clearInterval(this.cdTimer);
+    this.cdTimer = setInterval(() => {
+      if (this.modalOpen() || this.game.state !== 'home') return this.cancelCountdown();
+      n--;
+      if (n <= 0) {
+        this.cancelCountdown();
+        this.requestStart();
+        return;
+      }
+      $('#cd-num').textContent = n;
+      const b = $('#cd-num');
+      b.classList.remove('pop');
+      void b.offsetWidth;
+      b.classList.add('pop');
+      Audio.play('tick', 4 + (3 - n) * 3);
+    }, 650);
+  }
+
+  cancelCountdown() {
+    clearInterval(this.cdTimer);
+    const cd = $('#countdown');
+    if (cd) cd.classList.add('hidden');
   }
 
   async homePopups() {
@@ -378,7 +512,8 @@ export class UI {
 
   giftWidget() {
     const d = Save.data;
-    return el(`<div class="gift-w"><span class="sb-ic">${ICON.gift}</span><div class="gift-bar"><em style="width:${d.gift}%"></em></div><small>${d.gift >= 100 ? 'OPEN!' : 'GIFT ' + Math.round(d.gift) + '%'}</small></div>`);
+    const lv = Math.min(3, Math.round(d.gift / 34));
+    return el(`<div class="gift-w"><span class="sb-ic"><img src="${this.chestImg.silver}" alt=""></span><div class="gift-bar"><em style="width:${d.gift}%"></em></div><small>LEVEL CHEST ${lv}/3</small></div>`);
   }
 
   renderUpgrades(show) {
@@ -432,6 +567,8 @@ export class UI {
 
   requestStart() {
     if (this.game.state !== 'home' || this.modalOpen()) return;
+    this.cancelCountdown();
+    $('#hud-keys').innerHTML = this.keysHtml(Save.data.keys);
     Audio.unlock();
     Audio.startPending();
     this.homeEl.classList.add('hidden');
@@ -595,69 +732,345 @@ export class UI {
     });
   }
 
-  // ---------------------------------------------------------------- wardrobe
+  // ---------------------------------------------------------------- shop
+  freeChestReady() {
+    return Date.now() - (Save.data.freeChest || 0) >= FREE_CHEST_MS;
+  }
+
   openWardrobe() {
+    this.openShop('runners');
+  }
+
+  openShop(tab = 'runners') {
     const d = Save.data;
-    const cards = SKINS.map((s) => {
-      const owned = d.owned.includes(s.id);
-      const eq = d.skin === s.id;
-      let tag = '';
-      if (eq) tag = '<span class="tag eq">EQUIPPED</span>';
-      else if (owned) tag = '<span class="tag own">OWNED</span>';
-      else if (s.unlock === 'coins') tag = `<span class="tag price ${d.coins >= s.price ? 'can' : ''}"><img src="${this.coinImg}" alt="">${fmt(s.price)}</span>`;
-      else if (s.unlock === 'boss') tag = `<span class="tag lock">${ICON.lock}LV ${s.bossLevel} BOSS</span>`;
-      else if (s.unlock === 'daily') tag = `<span class="tag lock">${ICON.lock}DAY 7</span>`;
-      else tag = `<span class="tag lock">${ICON.lock}GIFT BOX</span>`;
-      return `<button class="skin-card ${eq ? 'eq' : ''} ${owned ? 'owned' : 'locked'}" data-skin="${s.id}"><img src="${skinThumb(s, 192)}" alt=""><b>${s.name}</b>${tag}</button>`;
-    }).join('');
-    const { m } = this.openModal(
-      `${this.header('WARDROBE', '#ff5fa2')}
-       <div class="wardrobe-coins coin-pill"><img src="${this.coinImg}" alt=""><b>${fmt(d.coins)}</b></div>
-       <div class="skin-grid">${cards}</div>`,
-      { cls: 'drawer wardrobe' }
+    const { m, close } = this.openModal(
+      `${this.header('SHOP', '#ff5fa2')}
+       <div class="wardrobe-coins coin-pill"><img src="${this.coinImg}" alt=""><b id="shop-coins">${fmt(d.coins)}</b></div>
+       <div class="tabs">${[
+         ['runners', 'Runners'],
+         ['hats', 'Hats'],
+         ['colors', 'Colors'],
+         ['chests', 'Chests'],
+       ]
+         .map(([k, n]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${n}${k === 'chests' && this.freeChestReady() ? '<i class="dot"></i>' : ''}</button>`)
+         .join('')}</div>
+       <div class="skin-grid" id="shop-grid"></div>`,
+      { cls: 'drawer wardrobe', onClose: () => this.game.setSkin(Save.data.skin) }
     );
-    $$('[data-skin]', m).forEach((b) =>
+    this.shopModal = { m, close };
+    $$('[data-tab]', m).forEach((b) =>
       b.addEventListener('click', () => {
-        const s = SKINS.find((x) => x.id === b.dataset.skin);
-        const owned = d.owned.includes(s.id);
-        if (owned) {
-          d.skin = s.id;
-          Save.save();
-          Audio.play('pop');
-          this.game.setSkin(s.id);
-          $$('.skin-card', m).forEach((c) => {
-            const id = c.dataset.skin;
-            c.classList.toggle('eq', id === s.id);
-            const t = $('.tag', c);
-            if (d.owned.includes(id)) {
-              t.className = 'tag ' + (id === s.id ? 'eq' : 'own');
-              t.textContent = id === s.id ? 'EQUIPPED' : 'OWNED';
-            }
-          });
-          return;
-        }
-        if (s.unlock === 'coins' && d.coins >= s.price) {
-          d.coins -= s.price;
-          d.owned.push(s.id);
-          d.skin = s.id;
-          Save.save(true);
-          Audio.play('buy');
-          this.game.setSkin(s.id);
-          this.closeAll();
-          this.renderHome();
-          this.openWardrobe();
-          return;
-        }
-        Audio.play('back');
-        b.classList.remove('nope');
-        void b.offsetWidth;
-        b.classList.add('nope');
-        // preview locked skin briefly on the runner
-        this.game.setSkin(s.id);
-        clearTimeout(this.previewT);
-        this.previewT = setTimeout(() => this.game.setSkin(Save.data.skin), 1800);
+        Audio.play('click');
+        $$('[data-tab]', m).forEach((x) => x.classList.toggle('on', x === b));
+        this.renderShopTab(b.dataset.tab);
       })
     );
+    this.renderShopTab(tab);
+  }
+
+  renderShopTab(tab) {
+    const d = Save.data;
+    if (!this.shopModal) return;
+    const grid = $('#shop-grid', this.shopModal.m);
+    if (!grid) return;
+    $('#shop-coins', this.shopModal.m).textContent = fmt(d.coins);
+    grid.className = 'skin-grid tab-' + tab;
+    const coinTag = (price, can) => `<span class="tag price ${can ? 'can' : ''}"><img src="${this.coinImg}" alt="">${fmt(price)}</span>`;
+    let html = '';
+    if (tab === 'runners') {
+      html = SKINS.map((s) => {
+        const owned = d.owned.includes(s.id);
+        const eq = d.skin === s.id;
+        let tag;
+        if (eq) tag = '<span class="tag eq">EQUIPPED</span>';
+        else if (owned) tag = '<span class="tag own">OWNED</span>';
+        else if (s.unlock === 'coins') tag = coinTag(s.price, d.coins >= s.price);
+        else if (s.unlock === 'boss') tag = `<span class="tag lock">${ICON.lock}LV ${s.bossLevel} BOSS</span>`;
+        else if (s.unlock === 'daily') tag = `<span class="tag lock">${ICON.lock}DAY 7</span>`;
+        else tag = `<span class="tag lock">${ICON.lock}CHESTS</span>`;
+        return `<button class="skin-card ${eq ? 'eq' : ''} ${owned ? 'owned' : 'locked'}" data-id="${s.id}"><img src="${skinThumb(lookFor(s.id), 192)}" alt=""><b>${s.name}</b>${tag}</button>`;
+      }).join('');
+    } else if (tab === 'hats') {
+      html = HATS.map((h) => {
+        const owned = d.hats.includes(h.id);
+        const eq = d.hat === h.id;
+        const tag = eq ? '<span class="tag eq">ON</span>' : owned ? '<span class="tag own">OWNED</span>' : coinTag(h.price, d.coins >= h.price);
+        return `<button class="skin-card ${eq ? 'eq' : ''} ${owned ? 'owned' : 'locked'}" data-id="${h.id}"><img src="${skinThumb(lookFor(d.skin, h.id, d.dye), 160, 55, 'head')}" alt=""><b>${h.name}</b>${tag}</button>`;
+      }).join('');
+    } else if (tab === 'colors') {
+      const base = SKINS.find((s) => s.id === d.skin) || SKINS[0];
+      html = DYES.map((x) => {
+        const owned = d.dyes.includes(x.id);
+        const eq = d.dye === x.id;
+        const tag = eq ? '<span class="tag eq">ON</span>' : owned ? '<span class="tag own">OWNED</span>' : coinTag(x.price, d.coins >= x.price);
+        const a = x.top || base.top;
+        const b = x.bottom || base.bottom;
+        return `<button class="skin-card dye ${eq ? 'eq' : ''} ${owned ? 'owned' : 'locked'}" data-id="${x.id}"><span class="swatch" style="--a:${a};--b:${b}"><i></i></span><b>${x.name}</b>${tag}</button>`;
+      }).join('');
+    } else if (tab === 'chests') {
+      const free = this.freeChestReady();
+      const left = Math.max(0, FREE_CHEST_MS - (Date.now() - (d.freeChest || 0)));
+      html =
+        `<button class="chest-card free ${free ? 'ready' : ''}" data-chest="wood" data-free="1"><img src="${this.chestImg.wood}" alt=""><b>FREE CHEST</b><span class="tag ${free ? 'eq' : 'lock'}">${free ? 'OPEN NOW!' : 'in ' + Math.ceil(left / 60000) + ' min'}</span></button>` +
+        ['wood', 'silver', 'gold']
+          .map((t) => {
+            const c = CHESTS[t];
+            const can = d.coins >= c.price;
+            return `<button class="chest-card" data-chest="${t}"><img src="${this.chestImg[t]}" alt=""><b>${c.name}</b><small>${c.coins[0]}-${c.coins[1]} coins${c.itemChance >= 1 ? ' + 2 items' : c.items > 1 ? ' + items' : ' + maybe an item'}${c.skinChance ? ' · runner chance!' : ''}</small>${coinTag(c.price, can)}</button>`;
+          })
+          .join('');
+    }
+    grid.innerHTML = html;
+    $$('[data-id]', grid).forEach((b) => b.addEventListener('click', () => this.shopTap(tab, b.dataset.id, b)));
+    $$('[data-chest]', grid).forEach((b) =>
+      b.addEventListener('click', async () => {
+        const t = b.dataset.chest;
+        if (b.dataset.free) {
+          if (!this.freeChestReady()) return this.nope(b);
+          d.freeChest = Date.now();
+        } else {
+          if (d.coins < CHESTS[t].price) return this.nope(b);
+          d.coins -= CHESTS[t].price;
+        }
+        Save.save(true);
+        Audio.play('buy');
+        await this.openChest(t);
+        this.renderShopTab('chests');
+        this.renderHome();
+      })
+    );
+  }
+
+  nope(b) {
+    Audio.play('back');
+    b.classList.remove('nope');
+    void b.offsetWidth;
+    b.classList.add('nope');
+  }
+
+  shopTap(tab, id, b) {
+    const d = Save.data;
+    if (tab === 'runners') {
+      const s = SKINS.find((x) => x.id === id);
+      if (d.owned.includes(id)) {
+        d.skin = id;
+        Audio.play('pop');
+      } else if (s.unlock === 'coins' && d.coins >= s.price) {
+        d.coins -= s.price;
+        d.owned.push(id);
+        d.skin = id;
+        Audio.play('buy');
+        SDK.happytime();
+      } else {
+        this.nope(b);
+        this.game.setSkin(id);
+        return;
+      }
+      this.game.setSkin(d.skin);
+    } else if (tab === 'hats') {
+      const h = HATS.find((x) => x.id === id);
+      if (d.hats.includes(id)) {
+        d.hat = id;
+        Audio.play('pop');
+      } else if (d.coins >= h.price) {
+        d.coins -= h.price;
+        d.hats.push(id);
+        d.hat = id;
+        Audio.play('buy');
+      } else {
+        this.nope(b);
+        this.game.setSkin(d.skin, id, d.dye);
+        return;
+      }
+      this.game.setSkin(d.skin);
+    } else if (tab === 'colors') {
+      const x = DYES.find((y) => y.id === id);
+      if (d.dyes.includes(id)) {
+        d.dye = id;
+        Audio.play('pop');
+      } else if (d.coins >= x.price) {
+        d.coins -= x.price;
+        d.dyes.push(id);
+        d.dye = id;
+        Audio.play('buy');
+      } else {
+        this.nope(b);
+        this.game.setSkin(d.skin, d.hat, id);
+        return;
+      }
+      this.game.setSkin(d.skin);
+    }
+    Save.save(true);
+    this.renderShopTab(tab);
+    $('#home-coins b').textContent = fmt(d.coins);
+  }
+
+  // ---------------------------------------------------------------- chests
+  rollChest(type) {
+    const d = Save.data;
+    const c = CHESTS[type];
+    const R = Math.random;
+    const out = [];
+    const coins = Math.round((c.coins[0] + R() * (c.coins[1] - c.coins[0])) * (1 + Math.min(1.5, d.level * 0.02)) / 5) * 5;
+    out.push({ kind: 'coins', amount: coins });
+    for (let i = 0; i < c.items; i++) {
+      if (R() > c.itemChance) continue;
+      const skins = SKINS.filter((s) => s.unlock === 'chest' && !d.owned.includes(s.id) && !out.some((o) => o.id === s.id));
+      if (skins.length && R() < c.skinChance) {
+        out.push({ kind: 'skin', id: skins[0].id, name: skins[0].name });
+        continue;
+      }
+      const pool = [];
+      HATS.forEach((h) => h.id !== 'none' && !d.hats.includes(h.id) && !out.some((o) => o.id === h.id) && pool.push({ kind: 'hat', id: h.id, name: h.name, w: 3000 / h.price }));
+      DYES.forEach((x) => x.id !== 'none' && !d.dyes.includes(x.id) && !out.some((o) => o.id === x.id) && pool.push({ kind: 'dye', id: x.id, name: x.name + ' outfit', w: 2000 / x.price }));
+      if (!pool.length) {
+        out.push({ kind: 'coins', amount: Math.round(coins * 0.6) });
+        continue;
+      }
+      let r = R() * pool.reduce((a, b) => a + b.w, 0);
+      let pick = pool[0];
+      for (const p of pool) {
+        r -= p.w;
+        if (r <= 0) {
+          pick = p;
+          break;
+        }
+      }
+      out.push(pick);
+    }
+    return out;
+  }
+
+  grant(items) {
+    const d = Save.data;
+    for (const it of items) {
+      if (it.kind === 'coins') d.coins += it.amount;
+      if (it.kind === 'hat' && !d.hats.includes(it.id)) d.hats.push(it.id);
+      if (it.kind === 'dye' && !d.dyes.includes(it.id)) d.dyes.push(it.id);
+      if (it.kind === 'skin' && !d.owned.includes(it.id)) d.owned.push(it.id);
+    }
+    d.chestsOpened = (d.chestsOpened || 0) + 1;
+    Save.save(true);
+  }
+
+  rewardCard(it) {
+    const d = Save.data;
+    if (it.kind === 'coins') return `<div class="rw coins"><img src="${this.coinImg}" alt=""><b>+${fmt(it.amount)}</b><small>COINS</small></div>`;
+    if (it.kind === 'hat') return `<div class="rw item"><img src="${skinThumb(lookFor(d.skin, it.id, d.dye), 128, 55, 'head')}" alt=""><b>${it.name}</b><small>NEW HAT</small></div>`;
+    if (it.kind === 'dye') {
+      const x = DYES.find((y) => y.id === it.id);
+      return `<div class="rw item"><span class="swatch" style="--a:${x.top};--b:${x.bottom}"><i></i></span><b>${it.name}</b><small>NEW COLOR</small></div>`;
+    }
+    return `<div class="rw item skin"><img src="${skinThumb(lookFor(it.id), 128)}" alt=""><b>${it.name}</b><small>NEW RUNNER!</small></div>`;
+  }
+
+  openChest(type, title = null) {
+    return new Promise((resolve) => {
+      const items = this.rollChest(type);
+      const c = CHESTS[type];
+      const { m, close } = this.openModal(
+        `<div class="new-tag">${title || c.name.toUpperCase()}</div>
+         <div class="chest-stage"><div class="rays"></div><img class="chest-img" src="${this.chestImg[type]}" alt=""></div>
+         <div class="rewards"></div>
+         <p class="gift-p">Tap to open!</p>
+         <button class="btn btn-pink btn-xl" data-act="open">OPEN</button>`,
+        { cls: 'gift chest-modal', dismiss: false, onClose: resolve }
+      );
+      const btn = $('[data-act=open]', m);
+      const img = $('.chest-img', m);
+      let opened = false;
+      const go = async () => {
+        if (opened) {
+          close();
+          return;
+        }
+        opened = true;
+        btn.disabled = true;
+        img.classList.add('shake');
+        Audio.play('whoosh');
+        await sleep(850);
+        img.classList.remove('shake');
+        img.src = this.chestOpenImg[type];
+        img.classList.add('burst');
+        $('.rays', m).classList.add('on');
+        Audio.play('gift');
+        Audio.vibrate(60);
+        this.grant(items);
+        const rw = $('.rewards', m);
+        items.forEach((it, i) => {
+          setTimeout(() => {
+            rw.insertAdjacentHTML('beforeend', this.rewardCard(it));
+            Audio.play(it.kind === 'coins' ? 'buy' : 'star', i);
+            if (it.kind === 'skin') SDK.happytime();
+          }, 250 + i * 320);
+        });
+        $('.gift-p', m).textContent = items.some((x) => x.kind !== 'coins') ? 'New stuff! Equip it in the Shop.' : 'Coins added!';
+        setTimeout(() => {
+          btn.disabled = false;
+          btn.textContent = 'COLLECT';
+        }, 300 + items.length * 320);
+      };
+      btn.addEventListener('click', go);
+      img.addEventListener('click', () => !opened && go());
+    });
+  }
+
+  // 3 keys -> pick 3 of 9 chests
+  openKeyRoom() {
+    return new Promise((resolve) => {
+      const d = Save.data;
+      const prizes = [];
+      for (let i = 0; i < 9; i++) prizes.push(this.rollChest('key').slice(0, 2));
+      // one guaranteed "best prize": an item (or big coins if all owned)
+      const big = this.rollChest('gold').find((x) => x.kind !== 'coins') || { kind: 'coins', amount: 600 + d.level * 10 };
+      const bestIdx = Math.floor(Math.random() * 9);
+      prizes[bestIdx] = [big];
+      let keys = 3;
+      const { m, close } = this.openModal(
+        `${this.header('KEY ROOM', '#9b5cff')}
+         <p class="sub">Use your 3 keys to open 3 chests. One hides the BEST PRIZE!</p>
+         <div class="best"><small>BEST PRIZE</small>${this.rewardCard(big)}</div>
+         <div class="key-left" id="kr-keys">${this.keysHtml(3)}</div>
+         <div class="kr-grid">${prizes.map((_, i) => `<button class="kr-chest" data-i="${i}"><img src="${this.chestImg.key}" alt=""></button>`).join('')}</div>
+         <button class="btn btn-green btn-xl hidden" data-act="done">COLLECT ALL</button>`,
+        { cls: 'keyroom', dismiss: false, onClose: resolve }
+      );
+      d.keys = 0;
+      Save.save(true);
+      const won = [];
+      $$('.kr-chest', m).forEach((b) =>
+        b.addEventListener('click', () => {
+          if (keys <= 0 || b.classList.contains('open')) return;
+          keys--;
+          const items = prizes[+b.dataset.i];
+          won.push(...items);
+          b.classList.add('open');
+          b.innerHTML = `<img src="${this.chestOpenImg.key}" alt="">${items.map((it) => this.rewardCard(it)).join('')}`;
+          if (+b.dataset.i === bestIdx) {
+            b.classList.add('jackpot');
+            Audio.play('win');
+            SDK.happytime();
+          } else Audio.play('gift');
+          $('#kr-keys', m).innerHTML = this.keysHtml(keys);
+          if (keys === 0) {
+            this.grant(won);
+            // reveal the rest
+            setTimeout(() => {
+              $$('.kr-chest:not(.open)', m).forEach((x) => {
+                const it = prizes[+x.dataset.i];
+                x.classList.add('missed');
+                x.innerHTML = `<img src="${this.chestOpenImg.key}" alt="">${it.map((y) => this.rewardCard(y)).join('')}`;
+              });
+              $('[data-act=done]', m).classList.remove('hidden');
+            }, 700);
+          }
+        })
+      );
+      $('[data-act=done]', m).addEventListener('click', () => {
+        Audio.play('click');
+        close();
+      });
+    });
   }
 
   // ---------------------------------------------------------------- daily
@@ -879,7 +1292,7 @@ export class UI {
     const { m, close } = this.openModal(
       `${this.header("TODAY'S MISSIONS", '#3ddc97')}
        <div class="missions">${rows}</div>
-       <div class="m-bonus ${all && !d.missions.bonusClaimed ? 'ready' : ''}">${ICON.gift}<div><b>Finish all 3</b><small>Bonus: 500 coins</small></div><button class="btn ${all && !d.missions.bonusClaimed ? 'btn-pink' : 'btn-ghost'} small" data-act="bonus" ${all && !d.missions.bonusClaimed ? '' : 'disabled'}>${d.missions.bonusClaimed ? ICON.check : 'OPEN'}</button></div>
+       <div class="m-bonus ${all && !d.missions.bonusClaimed ? 'ready' : ''}">${ICON.gift}<div><b>Finish all 3</b><small>Bonus: Golden Chest</small></div><button class="btn ${all && !d.missions.bonusClaimed ? 'btn-pink' : 'btn-ghost'} small" data-act="bonus" ${all && !d.missions.bonusClaimed ? '' : 'disabled'}>${d.missions.bonusClaimed ? ICON.check : 'OPEN'}</button></div>
        <p class="sub">New missions every day.</p>`,
       { cls: 'missions-m' }
     );
@@ -901,12 +1314,9 @@ export class UI {
     bb.addEventListener('click', () => {
       if (!L.every((x) => x.claimed) || d.missions.bonusClaimed) return;
       d.missions.bonusClaimed = true;
-      d.coins += 500;
       Save.save(true);
-      Audio.play('gift');
       close();
-      this.toast('+500 COINS!');
-      this.renderHome();
+      this.openChest('gold', 'MISSION CHEST!').then(() => this.renderHome());
     });
   }
 
@@ -948,54 +1358,8 @@ export class UI {
     });
   }
 
-  openGift() {
-    return new Promise((resolve) => {
-      const d = Save.data;
-      const lockedGiftSkins = SKINS.filter((s) => s.unlock === 'gift' && !d.owned.includes(s.id));
-      const giveSkin = lockedGiftSkins.length && d.giftsOpened % 2 === 1;
-      const coins = 120 + d.level * 12;
-      const { m, close } = this.openModal(
-        `<div class="gift-stage"><div class="gift-box">${ICON.gift}</div><div class="gift-reward"></div></div>
-         <h2>MYSTERY GIFT</h2><p class="gift-p">Tap to open!</p>
-         <button class="btn btn-pink btn-xl" data-act="open">OPEN</button>`,
-        { cls: 'gift', dismiss: false, onClose: resolve }
-      );
-      const btn = $('[data-act=open]', m);
-      btn.addEventListener('click', async () => {
-        if (btn.dataset.opened) {
-          close();
-          return;
-        }
-        btn.dataset.opened = '1';
-        btn.disabled = true;
-        $('.gift-box', m).classList.add('shake');
-        Audio.play('whoosh');
-        await sleep(900);
-        Audio.play('gift');
-        $('.gift-box', m).classList.add('open');
-        const rew = $('.gift-reward', m);
-        d.gift = 0;
-        d.giftsOpened++;
-        if (giveSkin) {
-          const s = lockedGiftSkins[0];
-          d.owned.push(s.id);
-          rew.innerHTML = `<img src="${skinThumb(s, 192)}" alt=""><b>${s.name}!</b>`;
-          $('.gift-p', m).textContent = 'New skin unlocked - find it in Skins!';
-        } else {
-          d.coins += coins;
-          rew.innerHTML = `<img src="${this.coinImg}" alt=""><b>+${coins}</b>`;
-          $('.gift-p', m).textContent = 'Coins added!';
-        }
-        rew.classList.add('show');
-        Save.save(true);
-        btn.disabled = false;
-        btn.textContent = 'AWESOME!';
-      });
-    });
-  }
-
-  toast(text) {
-    const t = el(`<div class="toast"><img src="${this.coinImg}" alt="">${text}</div>`);
+  toast(text, coin = true) {
+    const t = el(`<div class="toast">${coin ? `<img src="${this.coinImg}" alt="">` : ''}${text}</div>`);
     this.root.appendChild(t);
     requestAnimationFrame(() => t.classList.add('show'));
     setTimeout(() => {
@@ -1046,6 +1410,7 @@ export class UI {
        <p class="res-sub">${sub}</p>
        <div class="res-rows">
          <div class="rr"><span>Coins grabbed</span><b><img src="${this.coinImg}" alt="">${res.coins}</b></div>
+         ${res.keys ? `<div class="rr keys"><span>Keys found</span><b class="kk">${KEY_SVG} x${res.keys}</b></div>` : ''}
          ${fail ? '' : `<div class="rr"><span>Level bonus</span><b>+${res.base - res.coins}</b></div><div class="rr mult"><span>Finish multiplier</span><b class="mult-b">x${res.mult}</b></div>`}
          ${d.upgrades.coin ? `<div class="rr"><span>Coin Bonus</span><b>+${d.upgrades.coin * 10}%</b></div>` : ''}
        </div>
@@ -1054,7 +1419,7 @@ export class UI {
          ${fail ? `<button class="btn btn-yellow btn-xl" data-act="retry">${ICON.retry}<span>RETRY</span></button>` : `<button class="btn btn-green btn-xl" data-act="claim"><span>CLAIM</span></button>`}
          ${adX3 ? `<button class="btn btn-pink" data-act="x3">${ICON.ad}<span>CLAIM x3</span></button>` : ''}
        </div>
-       ${fail ? '' : `<div class="res-gift"><span class="sb-ic">${ICON.gift}</span><div class="gift-bar"><em style="width:${d.gift}%"></em></div></div>`}
+       ${fail ? '' : `<div class="res-gift"><span class="sb-ic"><img src="${this.chestImg.silver}" alt=""></span><div class="gift-bar"><em style="width:${d.gift}%"></em></div><small>${d.gift + 34 >= 100 ? 'CHEST READY!' : 'LEVEL CHEST ' + Math.min(3, Math.round(d.gift / 34) + 1) + '/3'}</small></div>`}
        ${fail ? '' : this.nextUpHtml(res.level + 1)}`,
       { cls: 'result', dismiss: false }
     );
@@ -1137,10 +1502,18 @@ export class UI {
         }
       }
     }
+    d.keys = Math.min(3, d.keys + (res.keys || 0));
     SDK.reportProgress(((d.level - 1) / CONFIG.FINISH_LEVEL_FOR_100) * 100);
     Save.save(true);
     this.toast(`+${fmt(gain)} COINS`);
-    if (gift) await this.openGift();
+    if (gift) {
+      d.gift = 0;
+      d.giftsOpened++;
+      Save.save(true);
+      await this.openChest(d.giftsOpened % 3 === 0 ? 'gold' : 'silver', 'LEVEL CHEST!');
+    }
+    if (d.keys >= 3) await this.openKeyRoom();
+    this.autoNext = !!d.nonstop;
     // midgame ad between levels (Full Launch only; disabled during Basic Launch)
     if (res.win && SDK.adsEnabled && d.level > 4 && d.level % 3 === 0) {
       await SDK.requestAd('midgame', {

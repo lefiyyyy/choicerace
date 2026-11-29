@@ -3,7 +3,7 @@
 // power-ups, fever, finish set-pieces and the sumo boss.
 // ---------------------------------------------------------------------------
 import * as THREE from 'three';
-import { CONFIG, SKINS, bodyWidth, fatOf, GOALS } from './config.js';
+import { CONFIG, SKINS, bodyWidth, fatOf, GOALS, lookFor } from './config.js';
 import { generateLevel, applyOp, rollMystery } from './level.js';
 import { buildModels, MODELS, FOOD_COLORS } from './scene/models.js';
 import { Character } from './scene/character.js';
@@ -103,12 +103,13 @@ export class Game {
   }
 
   skinDef(id) {
-    return SKINS.find((s) => s.id === id) || SKINS[0];
+    return lookFor(id, Save.data.hat, Save.data.dye);
   }
 
-  setSkin(id) {
+  // id: skin id; hat/dye default to the equipped ones (pass to preview)
+  setSkin(id, hat = Save.data.hat, dye = Save.data.dye) {
     const w = this.player.weight;
-    this.player.setSkin(this.skinDef(id));
+    this.player.setSkin(lookFor(id, hat, dye));
     this.player.setWeight(w, true);
     this.player.root.add(this.boardMesh);
     this.player.setMode('wave');
@@ -214,6 +215,7 @@ export class Game {
       vegK: 1 + up.veggie * 0.08,
       padTick: 0,
       ramp: null,
+      keys: 0,
     };
     this.player.setWeight(this.P.w, true);
     this.player.root.position.set(0, 0, 0);
@@ -616,6 +618,17 @@ export class Game {
         this.ui.float(onPad.kind === 'gym' ? '-' + Math.round(26 * 0.22 * P.vegK) : '+' + Math.round(26 * 0.22 * P.snackK), hp, this.helps(0, rate) > 0 ? 'good' : 'bad');
       }
     }
+    // ---------------- keys
+    for (const k of S.keys) {
+      if (k.taken || Math.abs(k.d - P.d) > 1.1 || Math.abs(k.x - P.x) > halfW + 1.0) continue;
+      k.taken = true;
+      k.group.visible = false;
+      P.keys++;
+      Audio.play('power');
+      Audio.vibrate(30);
+      this.fx.sparkle(new THREE.Vector3(k.x, 1.3, -k.d), 18, '#ffd23f', 0.22);
+      this.ui.keyPickup(Math.min(3, Save.data.keys + P.keys));
+    }
     // ---------------- power-ups
     for (const pw of S.powers) {
       if (pw.taken || Math.abs(pw.d - P.d) > 1.0 || Math.abs(pw.x - P.x) > halfW + 0.9) continue;
@@ -1014,7 +1027,7 @@ export class Game {
     this.state = 'result';
     SDK.gameplayStop();
     SDK.clearContext();
-    const base = P.coins + 15 + this.level * 3;
+    const base = P.coins + 25 + this.level * 4;
     const coinK = 1 + Save.data.upgrades.coin * 0.1;
     const type = F.type;
     let stars = 1;
@@ -1038,6 +1051,7 @@ export class Game {
       rating: F.rating,
       diff: F.diff,
       stats: { junk: P.junk, veg: P.veg, coins: P.coins, walls: P.walls, gates: P.gates },
+      keys: P.keys,
     };
     this.lastResult = res;
     if (!failed) {
@@ -1119,8 +1133,13 @@ export class Game {
     let lerpK = 4;
     if (this.state === 'home') {
       const t = this.homeT;
-      desired.set(Math.sin(t * 0.25) * 0.6, 1.95 + f * 0.7, 5.6 + f * 1.6 + (portrait ? 0.6 : 0));
-      look.set(0, 1.4 + f * 0.25 + (portrait ? 0.25 : 0), 0);
+      if (portrait) {
+        desired.set(Math.sin(t * 0.25) * 0.4, 1.7 + f * 0.7, 4.9 + f * 1.6);
+        look.set(0, 1.0 + f * 0.25, 0);
+      } else {
+        desired.set(Math.sin(t * 0.25) * 0.5, 1.55 + f * 0.6, 5.7 + f * 1.8);
+        look.set(0, 0.42 + f * 0.2, 0);
+      }
       lerpK = 3;
     } else if (this.state === 'run' || (this.state === 'finish' && this.fin.type !== 'boss' && this.fin.phase === 'go')) {
       const sx = root.position.x * 0.55;
