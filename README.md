@@ -14,6 +14,7 @@ Eat junk food to grow huge, eat veggies to slim down, and pick the right gates. 
 ## What's in the game
 
 - **A sculpted 3D runner whose body really changes.** Each runner is one seamless, smooth, skinned mesh with realistic proportions (girl in a strap dress with a bun and heels, casual girls, boys). It is sculpted in code from signed-distance shapes and polygonised with marching cubes. Weight drives morph targets (belly, hips, butt, thighs, arms, chin, cheeks), so the runner smoothly goes from skinny "TWIG" to round "ABSOLUTE UNIT", with springy inflate, belly jiggle and a heavier waddle. 18-bone skeleton with run, smash, stuck-in-a-door, sumo push, jump, hoverboard, stumble and dance animations.
+- **Tracks that move:** every level has hills, dips and left/right bends and S-wiggles (flat and straight at the start pad and the finish), plus more choice gates, gate gauntlets (two gates in a row) and tutorial gates on level 1.
 - **Every level wants a different size:** smash walls (GET BIG), squeeze through jelly doors (GET SLIM), hit an exact number on the scale, or outweigh the sumo boss every 5th level.
 - **Main menu** with a big PLAY button (one click to play), a road map of the next levels (boss, level chest, new world), and a **NONSTOP** switch (on by default) that chains straight into the next level after a 5-second countdown.
 - **Chests everywhere:**

@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { MODELS, JUNK, VEG } from './models.js';
 import { toon, toonUnique, textTexture, stripeTexture, checkerTexture } from './materials.js';
 import { CONFIG, bodyWidth } from '../config.js';
+import { toWorld, yawAt, pitchAt, heightAt } from '../track.js';
 
 const HALF = CONFIG.TRACK_W / 2;
 export const FINISH_WALLS = 9;
@@ -54,6 +55,55 @@ export class LevelView {
     return x;
   }
 
+  // track space -> world
+  W(x, d, y = 0, out = new THREE.Vector3()) {
+    return toWorld(this.spec.path, x, d, y, out);
+  }
+  // put an object on the track at (x, d), lined up with the track direction
+  place(obj, x, d, y = 0, pitch = false) {
+    this.W(x, d, y, obj.position);
+    obj.rotation.order = 'YXZ';
+    obj.rotation.y = yawAt(this.spec.path, d);
+    if (pitch) obj.rotation.x = pitchAt(this.spec.path, d);
+    return obj;
+  }
+
+  // a slab along the track between lateral x0..x1 and distances d0..d1
+  ribbon(x0, x1, d0, d1, top, bottom, { step = 1, vScale = 5, sides = true } = {}) {
+    const pos = [];
+    const uv = [];
+    const idx = [];
+    const n = Math.max(2, Math.ceil((d1 - d0) / step) + 1);
+    const v = new THREE.Vector3();
+    const strip = (xa, ya, xb, yb, uA, uB) => {
+      const base = pos.length / 3;
+      for (let i = 0; i < n; i++) {
+        const d = d0 + ((d1 - d0) * i) / (n - 1);
+        this.W(xa, d, ya, v);
+        pos.push(v.x, v.y, v.z);
+        uv.push(uA, d / vScale);
+        this.W(xb, d, yb, v);
+        pos.push(v.x, v.y, v.z);
+        uv.push(uB, d / vScale);
+      }
+      for (let i = 0; i < n - 1; i++) {
+        const a = base + i * 2;
+        idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    };
+    strip(x0, top, x1, top, 0, 1); // top
+    if (sides && bottom != null) {
+      strip(x0, bottom, x0, top, 0, 0.05); // left side (faces -x)
+      strip(x1, top, x1, bottom, 0, 0.05); // right side (faces +x)
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return this.own(g);
+  }
+
   dispose() {
     this.scene.remove(this.root);
     this.root.traverse((o) => {
@@ -67,33 +117,35 @@ export class LevelView {
     const len = this.total + 30;
     const start = -18;
     const tex = this.own(stripeTexture(theme.stripeA, theme.stripeB, 2, 64));
-    tex.repeat.set(1, len / 5);
     const deckMat = this.own(toonUnique('#ffffff', { map: tex, rimStrength: 0 }));
-    const deck = new THREE.Mesh(this.own(new THREE.BoxGeometry(CONFIG.TRACK_W + 0.8, 0.7, len)), deckMat);
-    deck.position.set(0, -0.35, -(start + len / 2));
+    const deck = new THREE.Mesh(this.ribbon(-HALF - 0.4, HALF + 0.4, start, start + len, 0, -0.7), deckMat);
     deck.receiveShadow = this.quality.shadows;
     this.root.add(deck);
-    const under = new THREE.Mesh(this.own(new THREE.BoxGeometry(CONFIG.TRACK_W - 0.4, 1.0, len)), toon(theme.pier, { rim: 0 }));
-    under.position.set(0, -1.1, deck.position.z);
+    const under = new THREE.Mesh(this.ribbon(-HALF + 0.2, HALF - 0.2, start, start + len, -0.69, -1.6, { step: 2 }), toon(theme.pier, { rim: 0 }));
     this.root.add(under);
-    // rails
-    const railGeo = this.own(new THREE.CylinderGeometry(0.2, 0.2, len, 12));
-    railGeo.rotateX(Math.PI / 2);
+    // rails follow the curves and hills
     const railMat = theme.night ? new THREE.MeshBasicMaterial({ color: theme.rail }) : toon(theme.rail, { rim: 0.35 });
     if (theme.night) this.own(railMat);
-    [-1, 1].forEach((s) => {
-      const r = new THREE.Mesh(railGeo, railMat);
-      r.position.set(s * (HALF + 0.35), 0.18, deck.position.z);
+    [-1, 1].forEach((sd) => {
+      const pts = [];
+      for (let d = start; d <= start + len; d += 2) pts.push(this.W(sd * (HALF + 0.35), d, 0.18));
+      const curve = new THREE.CatmullRomCurve3(pts);
+      const r = new THREE.Mesh(this.own(new THREE.TubeGeometry(curve, Math.ceil(len / 1.5), 0.2, 10, false)), railMat);
       r.castShadow = false;
       this.root.add(r);
     });
-    // pier pillars
+    // pier pillars down to the sea (taller under hills)
     const n = Math.ceil(len / 14) * 2;
-    const pil = new THREE.InstancedMesh(this.own(new THREE.CylinderGeometry(0.45, 0.55, 5, 10)), toon(theme.pier, { rim: 0.2 }), n);
+    const pil = new THREE.InstancedMesh(this.own(new THREE.CylinderGeometry(0.45, 0.55, 1, 10)), toon(theme.pier, { rim: 0.2 }), n);
     for (let i = 0; i < n; i++) {
-      const s = i % 2 ? 1 : -1;
-      _v.set(s * (HALF - 0.6), -3.6, -(start + Math.floor(i / 2) * 14));
-      _m.compose(_v, _q.identity(), _s.set(1, 1, 1));
+      const sd = i % 2 ? 1 : -1;
+      const d = start + Math.floor(i / 2) * 14;
+      const top = heightAt(this.spec.path, d) - 1.5;
+      const bottom = -6;
+      const hgt = Math.max(0.5, top - bottom);
+      this.W(sd * (HALF - 0.6), d, 0, _v);
+      _v.y = bottom + hgt / 2;
+      _m.compose(_v, _q.identity(), _s.set(1, hgt, 1));
       pil.setMatrixAt(i, _m);
     }
     this.root.add(pil);
@@ -179,7 +231,7 @@ export class LevelView {
     const postMat = toon('#ffffff', { rim: 0.3 });
     this.spec.gates.forEach((g) => {
       const group = new THREE.Group();
-      group.position.z = -g.d;
+      this.place(group, 0, g.d);
       const n = g.opts.length;
       const w = CONFIG.TRACK_W / n;
       g.panels = [];
@@ -224,7 +276,11 @@ export class LevelView {
   }
 
   // --------------------------------------------------------------------- walls
-  makeBlockWall(x0, x1, z, rows, colorA, colorB, depth = 0.9) {
+  makeBlockWall(x0, x1, d, rows, colorA, colorB, depth = 0.9) {
+    const holder = new THREE.Group();
+    this.place(holder, 0, d);
+    this.root.add(holder);
+    const z = 0;
     const width = x1 - x0;
     const cols = Math.max(1, Math.round(width / 0.95));
     const bw = width / cols;
@@ -247,9 +303,9 @@ export class LevelView {
         im.setColorAt(k, (r + c) % 2 ? cA : cB);
         k++;
       }
-    const wall = { im, blocks, broken: false, x0, x1, z, rows };
+    const wall = { im, blocks, broken: false, x0, x1, z, rows, holder };
     this.updateWall(wall, 0);
-    this.root.add(im);
+    holder.add(im);
     return wall;
   }
 
@@ -296,11 +352,11 @@ export class LevelView {
 
   buildWalls() {
     this.spec.walls.forEach((w, i) => {
-      const view = this.makeBlockWall(w.x0, w.x1, -w.d, 4, '#ffb3d1', '#ff8fc0');
+      const view = this.makeBlockWall(w.x0, w.x1, w.d, 4, '#ffb3d1', '#ff8fc0');
       w.view = view;
       const tex = this.own(textTexture(`${w.req}`, { w: 384, h: 192, bg: '#2a1740', fg: '#ffd23f', size: 120, strokeW: 0, stroke: null, radius: 60, sub: null }));
       const sign = new THREE.Mesh(this.own(new THREE.PlaneGeometry(1.8, 0.9)), this.own(new THREE.MeshBasicMaterial({ map: tex, transparent: true })));
-      sign.position.set((w.x0 + w.x1) / 2, 3.05, -w.d + 0.46);
+      this.place(sign, (w.x0 + w.x1) / 2, w.d - 0.46, 3.05);
       this.root.add(sign);
       w.sign = sign;
       w.hit = false;
@@ -327,7 +383,7 @@ export class LevelView {
     const hm = toon('#ffffff', { vertexColors: true, rim: 0.3 });
     S.hammers.forEach((h) => {
       const g = new THREE.Group();
-      g.position.z = -h.d;
+      this.place(g, 0, h.d);
       [-1, 1].forEach((s) => {
         const p = new THREE.Mesh(this.own(new THREE.CylinderGeometry(0.22, 0.22, 6.3, 10)), frameMat);
         p.position.set(s * (HALF + 0.5), 3.15, 0);
@@ -363,8 +419,9 @@ export class LevelView {
       im.castShadow = this.quality.shadows;
       im.frustumCulled = false;
       xs.forEach((x, i) => {
-        _v.set(x, 0, -gp.d);
-        _m.compose(_v, _q.identity(), _s.set(1, 1, 1));
+        this.W(x, gp.d, 0, _v);
+        _q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yawAt(this.spec.path, gp.d));
+        _m.compose(_v, _q, _s.set(1, 1, 1));
         im.setMatrixAt(i, _m);
       });
       this.root.add(im);
@@ -373,7 +430,7 @@ export class LevelView {
       // gap width marker arrows
       const tex = this.own(textTexture('◀ ▶', { w: 256, h: 128, size: 90, fg: '#ffffff', strokeW: 14 }));
       const mk = new THREE.Mesh(this.own(new THREE.PlaneGeometry(gp.w, gp.w / 2)), this.own(new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })));
-      mk.position.set(gp.x, 2.9, -gp.d);
+      this.place(mk, gp.x, gp.d, 2.9);
       this.root.add(mk);
     });
     // pads
@@ -381,15 +438,14 @@ export class LevelView {
       const tex = this.own(this.padTexture(p.kind));
       tex.repeat.set(1, p.len / 4);
       const mat = this.own(new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.95 }));
-      const m = new THREE.Mesh(this.own(new THREE.PlaneGeometry(p.x1 - p.x0, p.len)), mat);
-      m.rotation.x = -Math.PI / 2;
-      m.position.set((p.x0 + p.x1) / 2, 0.015, -(p.d + p.len / 2));
+      tex.repeat.set(1, 1);
+      const m = new THREE.Mesh(this.ribbon(p.x0, p.x1, p.d, p.d + p.len, 0.02, null, { step: 0.5, vScale: 4, sides: false }), mat);
       this.root.add(m);
       p.tex = tex;
       // sign
       const st = this.own(textTexture(p.kind === 'gym' ? 'GYM' : 'BUFFET', { w: 512, h: 160, bg: p.kind === 'gym' ? '#2f8cff' : '#ff8c42', size: 110, radius: 50, border: '#2a1740' }));
       const sign = new THREE.Mesh(this.own(new THREE.PlaneGeometry(2.2, 0.69)), this.own(new THREE.MeshBasicMaterial({ map: st, transparent: true })));
-      sign.position.set((p.x0 + p.x1) / 2, 2.7, -p.d);
+      this.place(sign, (p.x0 + p.x1) / 2, p.d, 2.7);
       this.root.add(sign);
     });
     // ramps
@@ -405,7 +461,7 @@ export class LevelView {
     rampTex.repeat.set(1, 3);
     S.ramps.forEach((r) => {
       const m = new THREE.Mesh(rampGeo, toon('#ff7ab8', { rim: 0.3 }));
-      m.position.set(r.x, 0, -r.d);
+      this.place(m, r.x, r.d, 0, true);
       m.castShadow = this.quality.shadows;
       m.receiveShadow = this.quality.shadows;
       this.root.add(m);
@@ -416,7 +472,8 @@ export class LevelView {
     const pmat = toon('#ffffff', { vertexColors: true, rim: 0.5 });
     S.powers.forEach((p) => {
       const g = new THREE.Group();
-      g.position.set(p.x, 1.2, -p.d);
+      this.place(g, p.x, p.d, 1.2);
+      p.baseY = g.position.y - 1.2;
       const m = new THREE.Mesh(p.kind === 'board' ? MODELS.board : MODELS.magnet, pmat);
       if (p.kind === 'board') m.scale.setScalar(0.8);
       g.add(m);
@@ -435,7 +492,8 @@ export class LevelView {
     const ringGeo = this.own(new THREE.RingGeometry(0.55, 0.75, 32));
     this.spec.keys.forEach((k) => {
       const g = new THREE.Group();
-      g.position.set(k.x, 1.3, -k.d);
+      this.place(g, k.x, k.d, 1.3);
+      k.baseY = g.position.y - 1.3;
       const m = new THREE.Mesh(MODELS.key, mat);
       m.scale.setScalar(1.6);
       m.castShadow = this.quality.shadows;
@@ -493,7 +551,7 @@ export class LevelView {
         const c = rainbow(i, FINISH_WALLS);
         const c2 = c.clone().offsetHSL(0, 0, -0.08);
         const rows = 4 + Math.floor(i / 3);
-        const wv = this.makeBlockWall(-HALF, HALF, -d, rows, '#' + c.getHexString(), '#' + c2.getHexString(), 1.0);
+        const wv = this.makeBlockWall(-HALF, HALF, d, rows, '#' + c.getHexString(), '#' + c2.getHexString(), 1.0);
         const tex = this.own(textTexture(`x${i + 2}`, { w: 256, h: 128, size: 110, fg: '#ffffff', strokeW: 18 }));
         const sign = new THREE.Mesh(this.own(new THREE.PlaneGeometry(2.0, 1.0)), this.own(new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })));
         sign.position.set(0, rows * 0.62 + 0.75, -d + 0.52);
@@ -683,9 +741,10 @@ export class LevelView {
         continue;
       }
       it.parked = false;
-      let x = it.x;
-      let y = 0.3 + it.y * 1.3 + Math.sin(t * 3 + it.phase) * 0.12;
-      let z = -it.d;
+      this.W(it.x, it.d, 0.3 + it.y * 1.3 + Math.sin(t * 3 + it.phase) * 0.12, _v);
+      let x = _v.x;
+      let y = _v.y;
+      let z = _v.z;
       let sc = 1.45;
       if (!it.alive) {
         // fly into mouth
@@ -710,9 +769,10 @@ export class LevelView {
       const c = S.coins[i];
       if (!c.alive && c.anim <= 0) continue;
       let sc = 1.25;
-      let x = c.x;
-      let y = c.y + Math.sin(t * 4 + i) * 0.08;
-      let z = -c.d;
+      this.W(c.x, c.d, c.y + Math.sin(t * 4 + i) * 0.08, _v);
+      let x = _v.x;
+      let y = _v.y;
+      let z = _v.z;
       if (!c.alive) {
         c.anim -= dt;
         const k = 1 - Math.max(0, c.anim) / 0.2;
@@ -721,9 +781,6 @@ export class LevelView {
         z += (c.tz - z) * k;
         sc = 1 - k;
         if (c.anim <= 0) sc = 0;
-      } else if (c.pull) {
-        x = c.x;
-        y = c.y;
       }
       if (!near(c.d) && c.alive) sc = 0;
       _e.set(0, t * 4 + i * 0.3, 0);
@@ -744,7 +801,7 @@ export class LevelView {
       const x = Math.sin(t * b.freq + b.phase) * b.amp;
       const y = 1.0 + Math.abs(Math.sin(t * 3.2 + b.phase)) * 1.3;
       b.pos.set(x, y, -b.d);
-      b.mesh.position.copy(b.pos);
+      this.W(x, b.d, y, b.mesh.position);
       b.mesh.rotation.z = -x * 1.2;
       b.mesh.rotation.x = t * 2;
     });
@@ -761,7 +818,7 @@ export class LevelView {
     // keys
     S.keys.forEach((k) => {
       if (k.taken) return;
-      k.group.position.y = 1.35 + Math.sin(t * 2.6) * 0.18;
+      k.group.position.y = k.baseY + 1.35 + Math.sin(t * 2.6) * 0.18;
       k.model.rotation.y = t * 2.2;
       k.ring.rotation.z = t;
       k.ring.scale.setScalar(1 + Math.sin(t * 5) * 0.08);
@@ -769,7 +826,7 @@ export class LevelView {
     // power-ups
     S.powers.forEach((p) => {
       if (p.taken) return;
-      p.group.position.y = 1.2 + Math.sin(t * 3) * 0.2;
+      p.group.position.y = p.baseY + 1.2 + Math.sin(t * 3) * 0.2;
       p.model.rotation.y = t * 2;
     });
     // squeeze door wobble

@@ -14,6 +14,7 @@ import { toon } from './scene/materials.js';
 import { Audio } from './audio.js';
 import { SDK } from './sdk.js';
 import { Save } from './save.js';
+import { toWorld, yawAt, heightAt } from './track.js';
 
 const HALF = CONFIG.TRACK_W / 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -287,6 +288,15 @@ export class Game {
     return newW > oldW + 0.01 ? 1 : newW < oldW - 0.01 ? -1 : 0;
   }
 
+  // track space (x lateral, d along, y above deck) -> world
+  tw(x, d, y = 0, out = new THREE.Vector3()) {
+    return toWorld(this.spec && this.spec.path, x, d, y, out);
+  }
+  // straight-space vector (x, y, -d) -> world
+  sw(v) {
+    return this.tw(v.x, -v.z, v.y);
+  }
+
   headPos(out = new THREE.Vector3()) {
     const r = this.player.root.position;
     return out.set(r.x, r.y + 2.3 + fatOf(this.P.w) * 0.2, r.z);
@@ -341,9 +351,9 @@ export class Game {
     P.coins -= lost;
     if (lost > 0) {
       this.ui.float(`-${lost}`, this.headPos(), 'coinloss');
-      for (let i = 0; i < lost * 2; i++) this.fx.cubes.spawn({ x: this.player.root.position.x, y: 1.4, z: this.player.root.position.z, vx: (Math.random() - 0.5) * 8, vy: 6 + Math.random() * 4, vz: (Math.random() - 0.2) * 6, s: 0.22, flat: 0.25, color: '#ffc93c', life: 1.2 });
+      for (let i = 0; i < lost * 2; i++) this.fx.cubes.spawn({ x: this.player.root.position.x, y: this.player.root.position.y + 1.4, z: this.player.root.position.z, vx: (Math.random() - 0.5) * 8, vy: 6 + Math.random() * 4, vz: (Math.random() - 0.2) * 6, s: 0.22, flat: 0.25, color: '#ffc93c', life: 1.2 });
     }
-    this.fx.sparkle(pos || this.headPos(), 6, '#ffffff');
+    this.fx.sparkle(pos ? this.sw(pos) : this.headPos(), 6, '#ffffff');
     return true;
   }
 
@@ -522,8 +532,8 @@ export class Game {
         Audio.vibrate(40);
         this.shake = 0.55;
         this.slowmo = 0.07;
-        this.fx.crumbs(new THREE.Vector3(P.x, 1.2, -w.d), ['#ffb3d1', '#ff8fc0', '#ffffff'], 18, 1.4);
-        this.fx.puff(new THREE.Vector3(P.x, 0.5, -w.d), 8);
+        this.fx.crumbs(this.tw(P.x, w.d, 1.2), ['#ffb3d1', '#ff8fc0', '#ffffff'], 18, 1.4);
+        this.fx.puff(this.tw(P.x, w.d, 0.5), 8);
         this.ui.banner('SMASH!', 'smash');
         P.coins += 3;
         this.ui.float('+3', this.headPos(), 'coin');
@@ -550,7 +560,7 @@ export class Game {
       if (Math.sqrt(dx * dx + dy * dy) < 1.0 + halfW * 0.75) {
         b.hit = true;
         if (!this.hitObstacle(b.pos)) {
-          this.fx.sparkle(b.pos, 8, '#ffffff');
+          this.fx.sparkle(this.sw(b.pos), 8, '#ffffff');
           Audio.play('pop');
         }
       }
@@ -626,7 +636,7 @@ export class Game {
       P.keys++;
       Audio.play('power');
       Audio.vibrate(30);
-      this.fx.sparkle(new THREE.Vector3(k.x, 1.3, -k.d), 18, '#ffd23f', 0.22);
+      this.fx.sparkle(this.tw(k.x, k.d, 1.3), 18, '#ffd23f', 0.22);
       this.ui.keyPickup(Math.min(3, Save.data.keys + P.keys));
     }
     // ---------------- power-ups
@@ -635,7 +645,7 @@ export class Game {
       pw.taken = true;
       pw.group.visible = false;
       Audio.play('power');
-      this.fx.sparkle(new THREE.Vector3(pw.x, 1.2, -pw.d), 14, '#ffffff', 0.2);
+      this.fx.sparkle(this.tw(pw.x, pw.d, 1.2), 14, '#ffffff', 0.2);
       if (pw.kind === 'board') {
         P.board = 6;
         this.boardMesh.visible = true;
@@ -684,7 +694,7 @@ export class Game {
     this.player.eat();
     this.addCombo();
     Audio.play(it.junk ? 'eatJunk' : 'eatVeg', Math.min(P.combo, 12) * 0.5);
-    this.fx.crumbs(new THREE.Vector3(it.x, 1.2 + it.y, -it.d), FOOD_COLORS[it.k], 6, 0.8);
+    this.fx.crumbs(this.tw(it.x, it.d, 1.2 + it.y), FOOD_COLORS[it.k], 6, 0.8);
     if (P.combo > 0 && P.combo % 25 === 0 && it.junk) Audio.play('burp', 0, 0.25);
   }
 
@@ -700,7 +710,7 @@ export class Game {
     P.coins += v;
     this.addCombo();
     Audio.play('coin', Math.min(P.combo, 14));
-    this.fx.sparkle(new THREE.Vector3(c.x, c.y, -c.d), 2, '#ffd23f', 0.12);
+    this.fx.sparkle(this.tw(c.x, c.d, c.y), 2, '#ffd23f', 0.12);
     this.ui.hudCoins(P.coins);
   }
 
@@ -725,8 +735,8 @@ export class Game {
     if (h > 0) Audio.vibrate(25);
     panel.panel.visible = false;
     panel.lab.visible = false;
-    this.fx.confetti(new THREE.Vector3(panel.cx, 1.4, -g.d), 26, 3, 7);
-    this.fx.puff(new THREE.Vector3(panel.cx, 0.4, -g.d), 6, '#ffffff');
+    this.fx.confetti(this.tw(panel.cx, g.d, 1.4), 26, 3, 7);
+    this.fx.puff(this.tw(panel.cx, g.d, 0.4), 6, '#ffffff');
     this.shake = Math.max(this.shake, 0.18);
     this.player.gulp = 1;
     g.panels.forEach((p, i) => {
@@ -1082,16 +1092,17 @@ export class Game {
       // turn to run direction
       const F = this.fin;
       const faceCam = this.state === 'result' || (F && (F.phase === 'weigh' || ((F.phase === 'end' || F.phase === 'win') && ch.mode === 'dance')));
-      const wantY = faceCam ? 0 : Math.PI;
+      const wantY = (faceCam ? 0 : Math.PI) + yawAt(S.path, P.d);
       root.rotation.y = lerp(root.rotation.y, wantY, Math.min(1, dt * 7));
-      root.position.set(P.x, P.y, -P.d);
+      this.tw(P.x, P.d, P.y, root.position);
       ch.steer = clamp((this.steerVel || 0) / 12, -1, 1) * (this.state === 'run' ? 1 : 0);
       ch.speed01 = P.speedMul || 1;
     }
     ch.update(dt);
     if (this.boss) this.boss.update(dt);
     // blob shadow
-    this.blob.position.set(root.position.x, 0.02, root.position.z);
+    this.tw(P.x, P.d, 0.02, this.blob.position);
+    this.blob.rotation.z = yawAt(S.path, P.d);
     const bs = bodyWidth(P.w) * 0.7 * (1 / (1 + Math.max(0, P.y) * 0.25));
     this.blob.scale.setScalar(bs);
     this.blob.visible = root.position.y > -0.5;
@@ -1114,7 +1125,7 @@ export class Game {
     // fever trail
     if (P.fever > 0 && Math.random() < 0.6) {
       const c = new THREE.Color().setHSL((performance.now() / 600) % 1, 0.9, 0.65);
-      this.fx.stars.spawn({ x: root.position.x + (Math.random() - 0.5), y: 0.5 + Math.random() * 1.5, z: root.position.z + 0.6, vx: 0, vy: 1, vz: 4, s: 0.14, color: '#' + c.getHexString(), life: 0.6, g: 0, spin: 6 });
+      this.fx.stars.spawn({ x: root.position.x + (Math.random() - 0.5), y: root.position.y + 0.5 + Math.random() * 1.5, z: root.position.z + 0.6, vx: 0, vy: 1, vz: 4, s: 0.14, color: '#' + c.getHexString(), life: 0.6, g: 0, spin: 6 });
     }
     if ((P.board > 0 || P.fever > 0) && this.state === 'run' && Math.random() < 0.5) this.fx.speedLine(this.camera);
     this.updateCamera(dt, realDt);
@@ -1142,9 +1153,12 @@ export class Game {
       }
       lerpK = 3;
     } else if (this.state === 'run' || (this.state === 'finish' && this.fin.type !== 'boss' && this.fin.phase === 'go')) {
-      const sx = root.position.x * 0.55;
-      desired.set(sx * (portrait ? 0.4 : 1), root.position.y * 0.6 + 3.9 + f * 1.9 + (portrait ? 0.5 : 0), root.position.z + 6.3 + f * 2.6 - (portrait ? 1.2 : 0));
-      look.set(root.position.x * 0.4, 1.2 + root.position.y * 0.5, root.position.z - 6);
+      const path = this.spec.path;
+      const back = 6.3 + f * 2.6 - (portrait ? 1.2 : 0);
+      this.tw(P.x * (portrait ? 0.22 : 0.55), P.d - back, 0, desired);
+      desired.y = Math.max(desired.y, heightAt(path, P.d)) + P.y * 0.6 + 3.9 + f * 1.9 + (portrait ? 0.5 : 0);
+      this.tw(P.x * 0.4, P.d + 6, 0, look);
+      look.y = Math.max(look.y, heightAt(path, P.d) - 0.6) + 1.2 + P.y * 0.5;
       lerpK = 6;
       if (this.state === 'finish') {
         if (this.fin.type === 'squeeze') {

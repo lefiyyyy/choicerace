@@ -4,6 +4,7 @@
 // ---------------------------------------------------------------------------
 import { CONFIG, worldOf } from './config.js';
 import { JUNK, VEG } from './scene/models.js';
+import { buildPath, pathFeatures } from './track.js';
 
 export function rng(seed) {
   let a = seed >>> 0;
@@ -135,6 +136,24 @@ export function generateLevel(level) {
       // lead-in food to tempt
       return 16;
     },
+    gate2(d) {
+      // gate gauntlet: two quick decisions in a row
+      spec.gates.push({ d: d + 2, opts: gateOptions(), mystery: false });
+      spec.gates.push({ d: d + 15, opts: gateOptions(), mystery: false });
+      for (let i = 0; i < 4; i++) coin(pick([-2.6, 0, 2.6]), d + 6 + i * 1.6);
+      return 29;
+    },
+    gate1(d) {
+      // tutorial gates: both sides help, bigger is better
+      const o = pick([
+        [{ op: '+', v: 10 }, { op: '+', v: 25 }],
+        [{ op: '+', v: 15 }, { op: 'x', v: 2 }],
+        [{ op: 'x', v: 2 }, { op: '+', v: 5 }],
+        [{ op: '+', v: 30 }, { op: '+', v: 10 }],
+      ]).map((x) => ({ ...x }));
+      spec.gates.push({ d: d + 2, opts: o, mystery: false });
+      return 16;
+    },
     wall(d) {
       const leftOpen = R() < 0.5;
       const base = goal === 'squeeze' ? 45 : 60;
@@ -233,7 +252,8 @@ export function generateLevel(level) {
     add('pyramid', 1);
   }
   add('coins', 2);
-  if (has(2)) add('gate', 4);
+  if (has(2)) add('gate', 6);
+  if (has(4)) add('gate2', 2);
   if (has(3)) add('wall', goal === 'smash' || goal === 'boss' ? 3 : 2);
   if (has(4)) add('balls', 2);
   if (has(7)) add('pads', 2);
@@ -247,7 +267,7 @@ export function generateLevel(level) {
   let sinceGate = 0;
   // level 1: hand-tuned, food only, readable
   if (level === 1) {
-    const seq = ['row', 'line', 'coins', 'pyramid', 'row', 'zigzag', 'line', 'row', 'pyramid', 'coins', 'row', 'split', 'line', 'row'];
+    const seq = ['row', 'gate1', 'line', 'coins', 'pyramid', 'gate1', 'zigzag', 'row', 'gate1', 'pyramid', 'coins', 'split', 'row', 'gate1', 'line', 'row'];
     let i = 0;
     while (d < length - 20) {
       const k = seq[i++ % seq.length];
@@ -257,10 +277,10 @@ export function generateLevel(level) {
     while (d < length - 22) {
       let k = pick(pool);
       let guard = 0;
-      while ((k === lastKind && guard++ < 5) || (k === 'gate' && sinceGate < 30 && guard++ < 8)) k = pick(pool);
-      if (has(2) && sinceGate > 70) k = 'gate';
+      while ((k === lastKind && guard++ < 5) || ((k === 'gate' || k === 'gate2') && sinceGate < 22 && guard++ < 8)) k = pick(pool);
+      if (has(2) && sinceGate > 48) k = 'gate';
       const used = S[k](d);
-      if (k === 'gate') sinceGate = 0;
+      if (k === 'gate' || k === 'gate2') sinceGate = 0;
       else sinceGate += used;
       lastKind = k;
       d += used;
@@ -268,6 +288,11 @@ export function generateLevel(level) {
   }
   // ensure a gate right before the finish for a last-second decision
   if (has(2)) spec.gates.push({ d: length - 12, opts: gateOptions() });
+  else S.gate1(length - 14);
+
+  // terrain: hills, dips and left/right wiggles (flat & straight at start and finish)
+  const RP = rng(level * 31337 + 7);
+  spec.path = buildPath(length, pathFeatures(level, length, RP));
 
   // keys for the Key Chest Room (3 keys = bonus room)
   const nKeys = level % 4 === 2 ? 2 : 1;
