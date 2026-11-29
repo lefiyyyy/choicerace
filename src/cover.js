@@ -39,25 +39,26 @@ export function startCover(game, kind) {
     props.push({ m, y, ph: Math.random() * 6 });
   };
   const layout = {
-    landscape: { hero: [1.5, 0.5, 0], kid: [-0.6, 0, -3.4], cam: [0.5, 1.7, 5.4], look: [1.0, 1.95, 0], fov: 52 },
-    portrait: { hero: [0.15, 0.4, 0], kid: [-1.5, 0, -3.8], cam: [0, 1.5, 6.4], look: [0, 2.75, 0], fov: 62 },
-    square: { hero: [0.45, 0.45, 0], kid: [-1.6, 0, -3.6], cam: [0.25, 1.6, 5.8], look: [0.35, 2.45, 0], fov: 58 },
+    landscape: { hero: [1.3, 0.35, 0], k: 1.35, kid: [-0.9, 0, -2.6], cam: [0.35, 1.85, 4.9], look: [0.85, 1.95, 0], fov: 52 },
+    portrait: { hero: [0.1, 0.3, 0], k: 1.6, kid: [-1.35, 0, -2.8], cam: [0, 1.6, 5.6], look: [0, 2.6, 0], fov: 62 },
+    square: { hero: [0.35, 0.3, 0], k: 1.5, kid: [-1.5, 0, -2.6], cam: [0.2, 1.7, 5.2], look: [0.35, 2.35, 0], fov: 58 },
   }[kind] || {};
   const [hx, hy, hz] = layout.hero;
   hero.root.position.set(hx, hy, hz);
-  hero.root.scale.setScalar(kind === 'landscape' ? 1 : 1.35);
+  hero.root.scale.setScalar(layout.k);
+  const K = layout.k;
   kid.root.position.set(...layout.kid);
   kid.root.rotation.y = 0.5;
   // flying snacks around the hero
-  if (kind === 'landscape') add('burger', hx - 1.2, hy + 2.5, hz + 1.2, 1.5, 0.4, 0.5, -0.3);
-  else add('burger', hx - 1.75, hy + 2.7, hz + 0.6, 1.7, 0.4, 0.5, -0.3);
-  add('donut', hx + 1.75, hy + 3.0, hz + 0.3, 1.6, 0.2, -0.4, 0.3);
-  add('fries', hx + 1.95, hy + 1.0, hz + 1.0, 1.6, 0.2, -0.6, 0.25);
-  add('pizza', hx - 2.5, hy + 1.2, hz + 0.6, 1.6, 1.2, 0.5, 0.5);
-  add('burger', hx + 0.8, hy + 4.1, hz - 0.9, 1.3, -0.3, 0.8, 0.2);
-  add('coin', hx - 0.8, hy + 3.9, hz + 0.4, 1.4, 0, 0.5, 0.2);
-  add('coin', hx + 2.7, hy + 2.2, hz - 0.5, 1.2, 0, -0.6, -0.2);
-  add('coin', hx - 2.9, hy + 2.6, hz - 0.6, 1.1, 0, 0.8, 0.1);
+  if (kind === 'landscape') add('burger', hx - 1.2 * K, hy + 2.5 * K, hz + 1.2, 1.5, 0.4, 0.5, -0.3);
+  else add('burger', hx - 1.75 * K, hy + 2.7 * K, hz + 0.6, 1.7, 0.4, 0.5, -0.3);
+  add('donut', hx + 1.75 * K, hy + 3.0 * K, hz + 0.3, 1.6, 0.2, -0.4, 0.3);
+  add('fries', hx + 1.95 * K, hy + 1.0 * K, hz + 1.0, 1.6, 0.2, -0.6, 0.25);
+  add('pizza', hx - 2.5 * K, hy + 1.2 * K, hz + 0.6, 1.6, 1.2, 0.5, 0.5);
+  add('burger', hx + 0.8 * K, hy + 4.1 * K, hz - 0.9, 1.3, -0.3, 0.8, 0.2);
+  add('coin', hx - 0.8 * K, hy + 3.9 * K, hz + 0.4, 1.4, 0, 0.5, 0.2);
+  add('coin', hx + 2.7 * K, hy + 2.2 * K, hz - 0.5, 1.2, 0, -0.6, -0.2);
+  add('coin', hx - 2.9 * K, hy + 2.6 * K, hz - 0.6, 1.1, 0, 0.8, 0.1);
   add('broccoli', layout.kid[0] - 1.1, 0.3, layout.kid[2] - 0.6, 1.4, 0, 0.4, 0);
   add('carrot', layout.kid[0] + 0.9, 0.3, layout.kid[2] - 1.2, 1.4, 0, -0.4, 0);
   game.blob.visible = false;

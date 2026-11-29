@@ -357,8 +357,8 @@ export class UI {
   bestBuy() {
     const d = Save.data;
     const opts = [];
-    HATS.forEach((h) => h.id !== 'none' && !d.hats.includes(h.id) && opts.push({ kind: 'hat', name: h.name, price: h.price }));
-    DYES.forEach((x) => x.id !== 'none' && !d.dyes.includes(x.id) && opts.push({ kind: 'dye', name: x.name + ' outfit', price: x.price }));
+    HATS.forEach((h) => h.id !== 'none' && !d.hats.includes(h.id) && opts.push({ kind: 'hat', id: h.id, name: h.name, price: h.price }));
+    DYES.forEach((x) => x.id !== 'none' && !d.dyes.includes(x.id) && opts.push({ kind: 'dye', id: x.id, name: x.name + ' outfit', price: x.price }));
     SKINS.forEach((x) => x.unlock === 'coins' && !d.owned.includes(x.id) && opts.push({ kind: 'skin', name: x.name, price: x.price, skin: x }));
     opts.sort((a, b) => a.price - b.price);
     const can = opts.filter((o) => o.price <= d.coins);
@@ -417,7 +417,7 @@ export class UI {
       const tgt = bb.cheapest;
       if (tgt) {
         const pct = Math.min(100, (d.coins / tgt.price) * 100);
-        const img = tgt.skin ? skinThumb(lookFor(tgt.skin.id), 96) : tgt.kind === 'hat' ? this.foodImg.donut : this.coinImg;
+        const img = tgt.skin ? skinThumb(lookFor(tgt.skin.id), 96) : tgt.kind === 'hat' ? skinThumb(lookFor(d.skin, tgt.id, d.dye), 96, 55, 'head') : skinThumb(lookFor(d.skin, d.hat, tgt.id), 96);
         left.appendChild(el(`<div class="next-unlock"><img src="${img}" alt=""><div><small>NEXT: ${tgt.name}</small><i><em style="width:${pct}%"></em></i><b>${fmt(d.coins)}/${fmt(tgt.price)}</b></div></div>`));
       }
       left.appendChild(this.sideBtn('chests', `<img src="${this.chestImg.wood}" alt="">`, this.freeChestReady() ? 'Free Chest' : 'Chests', this.freeChestReady()));

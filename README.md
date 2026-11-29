@@ -13,20 +13,19 @@ Eat junk food to grow huge, eat veggies to slim down, and pick the right gates. 
 
 ## What's in the game
 
-- **The runner's body changes shape as weight changes**, from a skinny "TWIG" to an "ABSOLUTE UNIT", with springy inflate/deflate, belly jiggle, waddle and chubby cheeks. There are separate animations for running, smashing, getting stuck in a door, sumo pushing, jumping, hoverboarding, stumbling and dancing.
-- **Mechanics are introduced over time**, with a "NEW!" card for each one. Gates arrive at level 2 (green helps your goal, red hurts it), smashable walls at 3, beach balls at 4, the sumo boss at 5, Snack Fever at 6, gym and buffet lanes at 7, hoverboards and coin magnets at 8, jump ramps at 9, party hammers at 11, tight squeeze gaps at 12 and mystery gates at 13.
-- **Five worlds** that rotate every 10 levels: Candy Coast, Sunset Pier, Neon Night, Frosty Treats and Cosmic Diner. Levels never run out; they are generated deterministically, so retries are fair.
-- **Meta-progression that always offers a next goal:**
-  - 14 skins, girls and boys. Three are unlocked by beating a boss, completing a 7-day streak, or opening gift boxes.
-  - 3 upgrades: Snack Power, Veggie Power and Coin Bonus.
-  - A gift box fills every 3 levels.
-  - A 7-day daily-reward streak, with a golden skin on day 7.
-  - A free lucky-wheel spin every 4 hours.
-  - 3 daily missions plus a bonus chest.
-  - Results include a near-miss line ("Only 12 more weight to smash x8!") and a "NEXT UP" teaser for the next level.
-- **Juice:** hit-stop and slow-mo, screen shake, flying wall debris, confetti, crumbs, sparkles, speed lines, combo counter, Snack Fever rainbow mode, floating numbers and a stamp for each multiplier.
-- **Fully original art and audio, with no external assets.** All 3D models are generated in code from primitives with toon shading, rim light and ink outlines. Every sound effect and all music (menu, run and boss tracks) is synthesized live with WebAudio. The two fonts (Lilita One and Fredoka) are bundled under the SIL OFL.
-- **Unique UI:** a "candy sticker" style with thick plum ink outlines, white sticker rims, halftone panels, notched ribbons and 3D-rendered icons and skin thumbnails.
+- **A sculpted 3D runner whose body really changes.** Each runner is one seamless, smooth, skinned mesh with realistic proportions (girl in a strap dress with a bun and heels, casual girls, boys). It is sculpted in code from signed-distance shapes and polygonised with marching cubes. Weight drives morph targets (belly, hips, butt, thighs, arms, chin, cheeks), so the runner smoothly goes from skinny "TWIG" to round "ABSOLUTE UNIT", with springy inflate, belly jiggle and a heavier waddle. 18-bone skeleton with run, smash, stuck-in-a-door, sumo push, jump, hoverboard, stumble and dance animations.
+- **Every level wants a different size:** smash walls (GET BIG), squeeze through jelly doors (GET SLIM), hit an exact number on the scale, or outweigh the sumo boss every 5th level.
+- **Main menu** with a big PLAY button (one click to play), a road map of the next levels (boss, level chest, new world), and a **NONSTOP** switch (on by default) that chains straight into the next level after a 3-second countdown.
+- **Chests everywhere:**
+  - **Level Chest** fills every 3 levels (every third one is golden).
+  - **Keys** appear on the track; collect 3 to enter the **Key Room** and pick 3 of 9 chests (one hides the best prize).
+  - **Free chest** every 2 hours, **chest shop** (Snack, Silver, Golden), **golden chest** for finishing all daily missions.
+  - Chests give coins, hats, outfit colors and chest-only runners.
+- **Always something to buy:** Shop with Runners (14), Hats (12, from 120 coins), Outfit Colors (9, from 90 coins) and Chests, plus 3 upgrades on the menu. The menu shows how many items you can afford right now and the next thing you are saving for.
+- **Daily hooks:** 7-day daily reward streak (golden runner on day 7), free lucky wheel every 4 hours, 3 daily missions.
+- Mechanics are introduced gradually with "NEW!" cards (gates, walls, beach balls, boss, Snack Fever, gym and buffet lanes, hoverboards, ramps, hammers, squeeze gaps, mystery gates). Five worlds rotate every 10 levels; levels never run out.
+- Juice: hit-stop, screen shake, flying wall debris, confetti, combo counter, Snack Fever rainbow mode, floating numbers and multiplier stamps.
+- Fully original assets: every model, the runners, all sound effects and the music are generated in code; the two fonts are bundled under the SIL OFL.
 
 ## CrazyGames requirements checklist
 
@@ -34,7 +33,7 @@ Sources: <https://docs.crazygames.com/requirements/intro/>, [quality](https://do
 
 | Requirement | How Belly Blitz meets it |
 | --- | --- |
-| Initial download ≤ 50 MB (≤ 20 MB for mobile homepage), total ≤ 250 MB, ≤ 1500 files | About **0.75 MB** in **8 files** (`npm run package`). |
+| Initial download ≤ 50 MB (≤ 20 MB for mobile homepage), total ≤ 250 MB, ≤ 1500 files | About **0.8 MB** in **8 files** (`npm run package`). |
 | Relative paths only | Every asset is referenced relatively. The only absolute URL is the official SDK script. |
 | SDK: Gameplay start event when the player reaches a playable state | `gameplayStart()` fires on the first drag or key press of a run, and again on resume. `gameplayStop()` fires on pause and on the results screen. It is not called for tab or focus changes, as the docs ask. |
 | SDK: loading events (optional) | `loadingStart()` and `loadingStop()` wrap the boot sequence. |
@@ -67,11 +66,11 @@ Sources: <https://docs.crazygames.com/requirements/intro/>, [quality](https://do
 
 `marketing/` contains:
 - `cover-landscape-1920x1080.png`, `cover-portrait-800x1200.png`, `cover-square-800x800.png`
-- `preview-landscape-1920x1080.mp4`, `preview-portrait-1080x1620.mp4`: 18 s, no sound, each opening on the static cover.
+- `preview-landscape-1920x1080.mp4`, `preview-portrait-1080x1620.mp4` (2:3): 18 s, no sound, each opening on the static cover.
 
 Suggested portal text:
 
-- **Description:** *Eat, choose, SMASH! In Belly Blitz every level asks for a different body. Gobble burgers to grow into an absolute unit and crash through walls, munch veggies to slip through tiny doors, or hit the exact weight on the giant scale. Pick the right gates, dodge beach balls, ride hoverboards and push sumo bosses into the sea. Unlock 14 skins, upgrade your snack powers, and explore five tasty worlds.*
+- **Description:** *Eat, choose, SMASH! In Belly Blitz every level asks for a different body. Gobble burgers to grow into an absolute unit and crash through walls, munch veggies to slip through tiny doors, or hit the exact weight on the giant scale. Pick the right gates, collect keys for the Key Room, open chests, and push sumo bosses into the sea. Unlock runners, hats and outfit colors, and explore five tasty worlds.*
 - **Controls:** *Mouse / touch: hold and drag to steer. Keyboard: Left/Right arrows or A/D to steer, Space to start and to mash in boss fights, P to pause.*
 - **Orientation:** landscape and portrait both supported.
 - **Progress Save:** ON (uses the Data module).
@@ -98,7 +97,7 @@ src/config.js      skins, worlds, upgrades, daily rewards, wheel, missions, feat
 src/level.js       deterministic level generator + goals
 src/game.js        runtime: player, pickups, gates, obstacles, power-ups, fever, finishes, boss, camera
 src/ui.js          HUD, home, results, wardrobe, upgrades, daily, wheel, missions, gifts, settings
-src/scene/*        toon materials, procedural models, character, world, level meshes, particles
+src/scene/*        sculpt.js (SDF + marching cubes), body.js (skinned body, hair, morphs), character, models, world, level meshes, particles
 src/cover.js       marketing capture mode
 ```
 

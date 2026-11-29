@@ -24,6 +24,7 @@ function defaults() {
     dye: 'none',
     dyes: ['none'],
     chestsOpened: 0,
+    freeChest: 0,
     nonstop: true,
     bossesBeaten: 0,
     worldsSeen: 0,
