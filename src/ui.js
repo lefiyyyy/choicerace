@@ -291,6 +291,8 @@ export class UI {
     this.homeEl = home;
     $('[data-act=settings]', home).addEventListener('click', () => {
       Audio.play('click');
+      this.cancelCountdown();
+      this.autoNext = false;
       this.openSettings();
     });
     $('#play-btn', home).addEventListener('click', () => {
@@ -307,6 +309,7 @@ export class UI {
     });
     $('#cd-stop', home).addEventListener('click', () => {
       Audio.play('back');
+      this.autoNext = false;
       this.cancelCountdown();
     });
   }
@@ -432,6 +435,7 @@ export class UI {
       b.addEventListener('click', () => {
         Audio.play('click');
         this.cancelCountdown();
+        this.autoNext = false;
         const k = b.dataset.open;
         if (k === 'shop') this.openShop('runners');
         if (k === 'chests') this.openShop('chests');
@@ -452,13 +456,16 @@ export class UI {
   // NONSTOP: chain straight into the next level after a short countdown
   maybeAutoStart() {
     if (!this.autoNext || !Save.data.nonstop) return;
+    if (this.game.state !== 'home') return;
+    // an automatic popup (daily treat, new feature, new world) is open: continue once it closes
+    if (this.modalOpen()) return;
     this.autoNext = false;
-    if (this.game.state !== 'home' || this.modalOpen()) return;
     const cd = $('#countdown');
     cd.classList.remove('hidden');
     const g = GOALS[this.spec.goal.type];
     $('#cd-title').textContent = `LEVEL ${this.spec.level} · ${g.title.replace('{t}', this.spec.goal.target)}`;
-    let n = 3;
+    const SECS = 5; // NONSTOP: seconds before the next level starts on its own
+    let n = SECS;
     $('#cd-num').textContent = n;
     Audio.play('tick', 4);
     clearInterval(this.cdTimer);
@@ -475,8 +482,8 @@ export class UI {
       b.classList.remove('pop');
       void b.offsetWidth;
       b.classList.add('pop');
-      Audio.play('tick', 4 + (3 - n) * 3);
-    }, 650);
+      Audio.play('tick', 4 + (SECS - n) * 2);
+    }, 1000);
   }
 
   cancelCountdown() {
@@ -567,6 +574,7 @@ export class UI {
 
   requestStart() {
     if (this.game.state !== 'home' || this.modalOpen()) return;
+    this.autoNext = false;
     this.cancelCountdown();
     $('#hud-keys').innerHTML = this.keysHtml(Save.data.keys);
     Audio.unlock();
@@ -615,6 +623,7 @@ export class UI {
     entry.m.classList.add('closing');
     setTimeout(() => entry.m.remove(), 220);
     entry.onClose && entry.onClose();
+    if (this.autoNext && !this.modals.length) setTimeout(() => this.maybeAutoStart(), 250);
   }
 
   closeAll() {

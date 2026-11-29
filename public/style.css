@@ -454,8 +454,8 @@ body.fever .goal-chip { animation: feverhue 1s linear infinite; }
 #home.first .start-hint { bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 2.4rem) !important; }
 #home.first .btn-play { font-size: 3.2rem; }
 
-.countdown { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle, rgba(42, 23, 64, .25), transparent 60%); pointer-events: auto; }
-.cd-card { display: flex; flex-direction: column; align-items: center; gap: .3rem; }
+.countdown { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle, rgba(42, 23, 64, .25), transparent 60%); pointer-events: none; }
+.cd-card { display: flex; flex-direction: column; align-items: center; gap: .3rem; pointer-events: auto; transform: translateY(-12%); }
 .cd-card small { font-family: 'Lilita One', sans-serif; font-size: 1.5rem; color: #fff; text-shadow: var(--ol); }
 .cd-card b { font-family: 'Lilita One', sans-serif; font-weight: 400; font-size: 7rem; line-height: 1; color: var(--yellow); text-shadow: var(--ol); }
 .cd-card b.pop { animation: bump .3s; }
