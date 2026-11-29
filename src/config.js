@@ -9,14 +9,14 @@ export const CONFIG = {
   SAVE_KEY: 'bellyblitz_save_v1',
   TRACK_W: 8, // playable track width (x from -4 to 4)
   W_MIN: 10,
-  W_MAX: 300,
+  W_MAX: 400,
   W_START: 50,
   FINISH_LEVEL_FOR_100: 50, // "completion" milestone reported to CrazyGames
 };
 
 // Weight -> body shape helpers -------------------------------------------------
 export function fatOf(w) {
-  return Math.max(0, Math.min(1, (w - 30) / 240));
+  return Math.max(0, Math.min(1.32, (w - 30) / 255));
 }
 export function thinOf(w) {
   return Math.max(0, Math.min(1, (30 - w) / 20));
@@ -30,7 +30,8 @@ export function sizeTier(w) {
   if (w < 80) return 'SNACKY';
   if (w < 130) return 'CHUNKY';
   if (w < 200) return 'MEGA';
-  return 'ABSOLUTE UNIT';
+  if (w < 300) return 'ABSOLUTE UNIT';
+  return 'COLOSSAL';
 }
 
 // Skins ------------------------------------------------------------------------

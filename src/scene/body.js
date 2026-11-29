@@ -1,14 +1,14 @@
 // ---------------------------------------------------------------------------
-// Procedural, seamless, skinned human body.
-// - Sculpted from signed-distance primitives and polygonised with marching cubes,
-//   so the whole body is one smooth surface (no visible "ball and stick" parts).
-// - 18-bone skeleton with distance-based skin weights.
-// - Morph targets: 0 = fat (belly, hips, butt, thighs, arms, chin, cheeks),
-//   1 = thin, 2 = belly jiggle. Per-vertex region ids drive outfit colours.
-// Variants: 'dress' (girl in a dress), 'girl' (girl, top + shorts), 'boy'.
+// Clean, parametric, skinned human body (v3).
+// Every part is a smooth lofted surface (rings of ellipses along a spine or a
+// limb path), so silhouettes are perfectly smooth and garment edges are crisp:
+// clothes are separate shells (dress, top, shorts) rendered over the skin.
+// Weight is a morph target computed by re-running the same generators with
+// fat = 1 (huge belly, hips, thighs, arms, double chin) and thin = 1.
+// Variants: 'dress' (girl in a strap dress), 'girl' (top + shorts), 'boy'.
 // ---------------------------------------------------------------------------
 import * as THREE from 'three';
-import { ellipsoid, sphere, cone, buildField, polygonize } from './sculpt.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export const R_SKIN = 0;
 export const R_TOP = 1;
@@ -16,10 +16,17 @@ export const R_BOTTOM = 2;
 export const R_SHOE = 3;
 export const R_HAIR = 4;
 
+const lerp = (a, b, t) => a + (b - a) * t;
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+const smooth = (a, b, x) => {
+  const t = clamp01((x - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+
 // ---- joints (A-pose, character faces +Z, feet at y = 0) --------------------------------
 function joints(v) {
   const male = v === 'boy';
-  const sw = male ? 0.205 : 0.185; // shoulder half width
+  const sw = male ? 0.205 : 0.185;
   const J = {
     pelvis: [0, 1.02, 0],
     spine: [0, 1.2, 0],
@@ -42,59 +49,10 @@ function joints(v) {
   return J;
 }
 
-// ---- body primitives ---------------------------------------------------------------------
-function bodyPrims(v, J) {
-  const male = v === 'boy';
-  const P = [];
-  const add = (p, k, tag) => P.push({ p, k, tag });
-  // head
-  add(ellipsoid(J.headC, [0.102, 0.128, 0.118]), 0, 'head');
-  add(ellipsoid([0, 1.722, 0.033], male ? [0.078, 0.065, 0.078] : [0.07, 0.06, 0.075]), 0.05, 'head');
-  add(ellipsoid([0, 1.775, 0.123], [0.014, 0.027, 0.02]), 0.018, 'head');
-  for (const s of [1, -1]) add(ellipsoid([s * 0.1, 1.777, 0.0], [0.014, 0.03, 0.022]), 0.014, 'head');
-  add(cone([0, 1.56, -0.008], [0, 1.72, 0.0], male ? 0.055 : 0.046, male ? 0.05 : 0.043), 0.03, 'neck');
-  // torso
-  add(cone([-J.shoulderL[0] + 0.015, 1.522, -0.012], [J.shoulderL[0] - 0.015, 1.522, -0.012], male ? 0.064 : 0.052, male ? 0.064 : 0.052), 0.06, 'shoulder');
-  add(ellipsoid(J.chest, male ? [0.158, 0.17, 0.104] : [0.134, 0.16, 0.094]), 0.06, 'torso');
-  if (!male) for (const s of [1, -1]) add(ellipsoid([s * 0.064, 1.405, 0.058], [0.06, 0.056, 0.052]), 0.04, 'torso');
-  add(ellipsoid([0, 1.215, 0], male ? [0.13, 0.12, 0.09] : [0.11, 0.12, 0.08]), 0.08, 'torso');
-  add(ellipsoid([0, 1.03, -0.005], male ? [0.14, 0.11, 0.1] : [0.156, 0.118, 0.104]), 0.08, 'pelvis');
-  for (const s of [1, -1]) add(ellipsoid([s * 0.066, 0.985, -0.055], male ? [0.07, 0.075, 0.068] : [0.083, 0.088, 0.078]), 0.05, 'pelvis');
-  // limbs
-  for (const s of [1, -1]) {
-    const k = s > 0 ? 'L' : 'R';
-    const ar = male ? 1.14 : 1;
-    add(cone(J['shoulder' + k], J['elbow' + k], 0.046 * ar, 0.035 * ar), 0.04, 'uarm' + k);
-    add(cone(J['elbow' + k], J['wrist' + k], 0.034 * ar, 0.025 * ar), 0.025, 'farm' + k);
-    add(cone(J['wrist' + k], J['hand' + k], 0.03 * ar, 0.024 * ar, 0.62), 0.016, 'hand' + k);
-    add(cone([J['wrist' + k][0] + s * 0.012, 1.11, 0.03], [J['hand' + k][0] - s * 0.005, 1.07, 0.045], 0.011, 0.01), 0.012, 'hand' + k); // thumb
-    add(cone(J['hip' + k], J['knee' + k], male ? 0.09 : 0.088, male ? 0.058 : 0.054), 0.06, 'thigh' + k);
-    add(cone(J['knee' + k], J['ankle' + k], male ? 0.055 : 0.051, male ? 0.035 : 0.031), 0.03, 'shin' + k);
-    add(ellipsoid([s * 0.113, 0.385, -0.03], male ? [0.05, 0.105, 0.05] : [0.045, 0.1, 0.045]), 0.04, 'shin' + k);
-    // shoes
-    add(cone([J['ankle' + k][0], 0.085, -0.03], J['toe' + k], male ? 0.045 : 0.036, male ? 0.04 : 0.028, 0.85), 0.02, 'foot' + k);
-    if (!male) add(cone([s * 0.115, 0.07, -0.05], [s * 0.115, 0.0, -0.058], 0.014, 0.011), 0.008, 'foot' + k); // heel
-    // garments with volume
-    if (v !== 'dress') {
-      const hk = J['hip' + k];
-      const kn = J['knee' + k];
-      const t = male ? 0.5 : 0.38;
-      add(cone([hk[0], 0.99, hk[2]], [hk[0] + (kn[0] - hk[0]) * t, hk[1] + (kn[1] - hk[1]) * t, hk[2]], male ? 0.104 : 0.098, male ? 0.084 : 0.075), 0.03, 'shorts' + k);
-      const sh = J['shoulder' + k];
-      const el = J['elbow' + k];
-      add(cone(sh, [sh[0] + (el[0] - sh[0]) * 0.42, sh[1] + (el[1] - sh[1]) * 0.42, sh[2]], male ? 0.064 : 0.056, male ? 0.054 : 0.047), 0.025, 'sleeve' + k);
-    }
-  }
-  if (v === 'dress') {
-    const sk = cone([0, 1.13, -0.006], [0, 0.6, -0.014], 0.112, 0.226, 0.8);
-    add({ d: (x, y, z) => Math.max(sk.d(x, y, z), 0.655 - y), box: sk.box }, 0.07, 'skirt');
-  }
-  return P;
-}
-
-// ---- skeleton -------------------------------------------------------------------------------
+// ---- skeleton ---------------------------------------------------------------------------------
 const BONES = ['root', 'hips', 'spine', 'chest', 'neck', 'head', 'upperArmL', 'forearmL', 'handL', 'upperArmR', 'forearmR', 'handR', 'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR'];
 const PARENT = { hips: 'root', spine: 'hips', chest: 'spine', neck: 'chest', head: 'neck', upperArmL: 'chest', forearmL: 'upperArmL', handL: 'forearmL', upperArmR: 'chest', forearmR: 'upperArmR', handR: 'forearmR', thighL: 'hips', shinL: 'thighL', footL: 'shinL', thighR: 'hips', shinR: 'thighR', footR: 'shinR' };
+const BI = Object.fromEntries(BONES.map((b, i) => [b, i]));
 function bonePos(J) {
   return {
     root: [0, 0, 0],
@@ -117,291 +75,6 @@ function bonePos(J) {
     footR: J.ankleR,
   };
 }
-function boneSegs(J) {
-  // segments used for weight falloff
-  const S = {
-    hips: [[0, 0.93, 0], [0, 1.1, 0]],
-    spine: [[0, 1.12, 0], [0, 1.3, 0]],
-    chest: [[0, 1.3, 0], [0, 1.53, 0]],
-    neck: [[0, 1.56, 0], [0, 1.67, 0]],
-    head: [[0, 1.69, 0.01], [0, 1.9, 0.01]],
-  };
-  for (const k of ['L', 'R']) {
-    S['upperArm' + k] = [J['shoulder' + k], J['elbow' + k]];
-    S['forearm' + k] = [J['elbow' + k], J['wrist' + k]];
-    S['hand' + k] = [J['wrist' + k], J['hand' + k]];
-    S['thigh' + k] = [J['hip' + k], J['knee' + k]];
-    S['shin' + k] = [J['knee' + k], J['ankle' + k]];
-    S['foot' + k] = [J['ankle' + k], J['toe' + k]];
-  }
-  return S;
-}
-function segDist(p, a, b) {
-  const abx = b[0] - a[0];
-  const aby = b[1] - a[1];
-  const abz = b[2] - a[2];
-  const apx = p[0] - a[0];
-  const apy = p[1] - a[1];
-  const apz = p[2] - a[2];
-  const t = Math.max(0, Math.min(1, (apx * abx + apy * aby + apz * abz) / (abx * abx + aby * aby + abz * abz)));
-  const dx = apx - abx * t;
-  const dy = apy - aby * t;
-  const dz = apz - abz * t;
-  return Math.sqrt(dx * dx + dy * dy + dz * dz);
-}
-
-// which bones a body part may be weighted to
-const ALLOWED = {
-  head: ['head'],
-  neck: ['neck', 'head', 'chest'],
-  shoulder: ['chest', 'neck', 'upperArmL', 'upperArmR'],
-  torso: ['chest', 'spine', 'hips'],
-  pelvis: ['hips', 'spine', 'thighL', 'thighR'],
-  skirt: ['hips'],
-};
-for (const k of ['L', 'R']) {
-  ALLOWED['uarm' + k] = ['upperArm' + k, 'chest', 'forearm' + k];
-  ALLOWED['sleeve' + k] = ['upperArm' + k, 'chest'];
-  ALLOWED['farm' + k] = ['forearm' + k, 'upperArm' + k, 'hand' + k];
-  ALLOWED['hand' + k] = ['hand' + k, 'forearm' + k];
-  ALLOWED['thigh' + k] = ['thigh' + k, 'hips', 'shin' + k];
-  ALLOWED['shorts' + k] = ['thigh' + k, 'hips'];
-  ALLOWED['shin' + k] = ['shin' + k, 'thigh' + k, 'foot' + k];
-  ALLOWED['foot' + k] = ['foot' + k, 'shin' + k];
-}
-
-// fat deposits: centre, radii, amount, optional bias direction
-function deposits(v) {
-  const male = v === 'boy';
-  const D = [];
-  const g = (c, r, a, bias = null, only = null) => D.push({ c, r, a, bias, only });
-  g([0, 1.17, 0.08], [0.18, 0.25, 0.17], male ? 0.27 : 0.22, [0, -0.1, 0.6]);
-  g([0, 1.36, 0.09], [0.17, 0.13, 0.12], male ? 0.08 : 0.11);
-  g([0, 1.37, 0.0], [0.22, 0.21, 0.19], male ? 0.15 : 0.14);
-  g([0, 1.22, -0.07], [0.2, 0.24, 0.13], 0.09);
-  for (const s of [1, -1]) {
-    g([s * 0.14, 1.19, 0], [0.12, 0.24, 0.14], 0.13);
-    g([s * 0.13, 1.0, 0], [0.12, 0.19, 0.13], male ? 0.1 : 0.12);
-    g([s * 0.075, 0.97, -0.08], [0.11, 0.16, 0.11], male ? 0.11 : 0.15);
-    g([s * 0.115, 0.74, 0.0], [0.11, 0.23, 0.11], 0.15);
-    g([s * 0.11, 0.36, -0.02], [0.07, 0.17, 0.07], 0.07);
-    g([s * (male ? 0.3 : 0.28), 1.43, -0.015], [0.1, 0.14, 0.1], 0.07);
-    g([s * (male ? 0.45 : 0.43), 1.22, -0.01], [0.09, 0.12, 0.09], 0.035);
-    g([s * 0.065, 1.745, 0.085], [0.05, 0.04, 0.05], 0.022);
-  }
-  g([0, 1.65, 0.04], [0.08, 0.06, 0.08], 0.05);
-  g([0, 0.8, 0], [0.3, 0.18, 0.3], 0.04, null, 'skirt');
-  return D;
-}
-
-function gauss(p, d) {
-  const x = (p[0] - d.c[0]) / d.r[0];
-  const y = (p[1] - d.c[1]) / d.r[1];
-  const z = (p[2] - d.c[2]) / d.r[2];
-  return Math.exp(-(x * x + y * y + z * z));
-}
-
-// ---- build a body variant (cached) ------------------------------------------------------------------
-const cache = new Map();
-export function getBody(v) {
-  if (cache.has(v)) return cache.get(v);
-  const J = joints(v);
-  const prims = bodyPrims(v, J);
-  const F = buildField(prims, [-0.68, -0.02, -0.3, 0.68, 2.0, 0.3], 0.0105);
-  const { positions, index } = polygonize(F);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setIndex(new THREE.BufferAttribute(index, 1));
-  geo.computeVertexNormals();
-  const n = positions.length / 3;
-  const nrm = geo.attributes.normal.array;
-  const region = new Uint8Array(n);
-  const part = new Array(n);
-  const skinIndex = new Uint16Array(n * 4);
-  const skinWeight = new Float32Array(n * 4);
-  const fat = new Float32Array(n * 3);
-  const thin = new Float32Array(n * 3);
-  const jig = new Float32Array(n * 3);
-  const cheek = new Float32Array(n);
-  // neighbour lists for smoothing
-  const idxArr = index;
-  const nbr = Array.from({ length: n }, () => []);
-  for (let t = 0; t < idxArr.length; t += 3) {
-    const a0 = idxArr[t];
-    const a1 = idxArr[t + 1];
-    const a2 = idxArr[t + 2];
-    nbr[a0].push(a1, a2);
-    nbr[a1].push(a0, a2);
-    nbr[a2].push(a0, a1);
-  }
-  const smooth3 = (arr, iters, renorm) => {
-    let cur = arr;
-    for (let it = 0; it < iters; it++) {
-      const nxt = new Float32Array(cur.length);
-      for (let i = 0; i < n; i++) {
-        const N = nbr[i];
-        let x = cur[i * 3];
-        let y = cur[i * 3 + 1];
-        let z = cur[i * 3 + 2];
-        for (let k = 0; k < N.length; k++) {
-          x += cur[N[k] * 3];
-          y += cur[N[k] * 3 + 1];
-          z += cur[N[k] * 3 + 2];
-        }
-        const c = 1 / (N.length + 1);
-        x *= c;
-        y *= c;
-        z *= c;
-        if (renorm) {
-          const l = Math.hypot(x, y, z) || 1;
-          x /= l;
-          y /= l;
-          z /= l;
-        }
-        nxt[i * 3] = x;
-        nxt[i * 3 + 1] = y;
-        nxt[i * 3 + 2] = z;
-      }
-      cur = nxt;
-    }
-    return cur;
-  };
-  const snrm = smooth3(geo.attributes.normal.array, 16, true);
-  const segs = boneSegs(J);
-  const dep = deposits(v);
-  const boneIdx = Object.fromEntries(BONES.map((b, i) => [b, i]));
-  const p = [0, 0, 0];
-  for (let i = 0; i < n; i++) {
-    p[0] = positions[i * 3];
-    p[1] = positions[i * 3 + 1];
-    p[2] = positions[i * 3 + 2];
-    // owning primitive
-    let best = 1e9;
-    let tag = 'torso';
-    for (const pr of prims) {
-      const d = pr.p.d(p[0], p[1], p[2]);
-      if (d < best) {
-        best = d;
-        tag = pr.tag;
-      }
-    }
-    part[i] = tag;
-    const base = tag.replace(/[LR]$/, '');
-    const bodyish = base === 'torso' || base === 'pelvis' || base === 'skirt' || base === 'thigh' || base === 'shorts';
-    // how much this vertex belongs to the skirt (smooth, so nothing tears)
-    let sk = 0;
-    if (v === 'dress' && bodyish) sk = Math.max(0, Math.min(1, (1.17 - p[1]) / 0.14)) * Math.max(0, Math.min(1, (p[1] - 0.63) / 0.035));
-    // region / colour class
-    let r = R_SKIN;
-    if (base === 'foot' || p[1] < 0.11) r = R_SHOE;
-    else if (v === 'dress') {
-      const ax = Math.abs(p[0]);
-      if (sk > 0.02 || (bodyish && p[1] > 0.655 && p[1] < 1.2)) r = R_BOTTOM;
-      else if (base === 'torso' || base === 'skirt' || base === 'pelvis') r = p[1] < 1.465 || (ax > 0.052 && ax < 0.094 && p[1] < 1.575) ? R_TOP : R_SKIN;
-      else if (base === 'shoulder') r = ax > 0.055 && ax < 0.092 ? R_TOP : R_SKIN;
-    } else {
-      // clean geometric hems: waistband, shorts hem, sleeve hem, neckline
-      const hem = v === 'boy' ? 0.745 : 0.8;
-      if (base === 'torso' || base === 'pelvis' || base === 'shorts' || base === 'thigh') {
-        if (p[1] < 1.1) r = p[1] > hem ? R_BOTTOM : R_SKIN;
-        else r = p[1] < 1.555 ? R_TOP : R_SKIN;
-      } else if (base === 'shoulder') r = Math.abs(p[0]) > 0.07 || p[1] < 1.548 ? R_TOP : R_SKIN;
-      else if (base === 'uarm' || base === 'sleeve') {
-        const side = p[0] >= 0 ? 'L' : 'R';
-        const a0 = J['shoulder' + side];
-        const a1 = J['elbow' + side];
-        const dx = a1[0] - a0[0];
-        const dy = a1[1] - a0[1];
-        const tt = ((p[0] - a0[0]) * dx + (p[1] - a0[1]) * dy) / (dx * dx + dy * dy);
-        r = tt < 0.4 ? R_TOP : R_SKIN;
-      }
-    }
-    region[i] = r;
-    if (v === 'dress' && r === R_BOTTOM && nrm[i * 3 + 1] < -0.6) cheek[i] = -1; // marks hem underside (shaded darker)
-    // skin weights: distance falloff over the bones this part may follow
-    const allowed = ALLOWED[tag] || ['chest'];
-    const wmap = new Map();
-    let tot = 0;
-    for (const b of allowed) {
-      const sg = segs[b];
-      const d = segDist(p, sg[0], sg[1]) + 0.004;
-      const w = 1 / Math.pow(d, 5);
-      wmap.set(b, w);
-      tot += w;
-    }
-    for (const [b, w] of wmap) wmap.set(b, (w / tot) * (1 - sk));
-    if (sk > 0) {
-      const side = p[0] >= 0 ? 'thighL' : 'thighR';
-      const tw = Math.min(0.32, Math.abs(p[0]) * 1.5) * Math.max(0, Math.min(1, (1.0 - p[1]) / 0.3));
-      wmap.set('hips', (wmap.get('hips') || 0) + sk * (1 - tw));
-      wmap.set(side, (wmap.get(side) || 0) + sk * tw);
-    }
-    const ws = [...wmap.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
-    let sum = 0;
-    for (const w of ws) sum += w[1];
-    for (let k = 0; k < 4; k++) {
-      if (k < ws.length) {
-        skinIndex[i * 4 + k] = boneIdx[ws[k][0]];
-        skinWeight[i * 4 + k] = ws[k][1] / sum;
-      }
-    }
-    // morphs (along a smoothed normal) - fat deposits are smooth fields, independent of part tags
-    const nx = snrm[i * 3];
-    const ny = snrm[i * 3 + 1];
-    const nz = snrm[i * 3 + 2];
-    let a = 0;
-    let bx = 0;
-    let by = 0;
-    let bz = 0;
-    for (const d of dep) {
-      let w = gauss(p, d) * d.a;
-      if (d.only === 'skirt') w *= sk;
-      a += w;
-      if (d.bias) {
-        bx += d.bias[0] * w * 0.5;
-        by += d.bias[1] * w * 0.5;
-        bz += d.bias[2] * w * 0.5;
-      }
-      if (d === dep[0]) {
-        jig[i * 3] = nx * 0.5 * w * 0.35;
-        jig[i * 3 + 1] = (ny * 0.3 - 0.5) * w * 0.35;
-        jig[i * 3 + 2] = (nz * 0.5 + 0.4) * w * 0.35;
-      }
-    }
-    if (base === 'head') a *= 0.6;
-    // fat grows outward, not up/down: damp the vertical part so creases (under the bust) never fold
-    const hl = Math.hypot(nx, nz);
-    const hk = hl > 0.05 ? 1 / Math.max(hl, 0.55) : 0;
-    fat[i * 3] = nx * hk * a + bx;
-    fat[i * 3 + 1] = ny * a * 0.18 + by;
-    fat[i * 3 + 2] = nz * hk * a + bz;
-    const limb = base === 'uarm' || base === 'farm' || base === 'hand' || base === 'shin' || base === 'foot';
-    const ta = base === 'head' ? 0.004 : limb ? 0.007 : 0.02;
-    thin[i * 3] = -nx * ta;
-    thin[i * 3 + 1] = -ny * ta * 0.5;
-    thin[i * 3 + 2] = -nz * ta;
-    // blush on cheeks
-    if (base === 'head') {
-      for (const s of [1, -1]) {
-        const dx = (p[0] - s * 0.058) / 0.03;
-        const dy = (p[1] - 1.752) / 0.022;
-        cheek[i] = Math.max(cheek[i], Math.exp(-(dx * dx + dy * dy)) * (nz > 0.2 ? 1 : 0));
-      }
-    }
-  }
-  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndex, 4));
-  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeight, 4));
-  const fatS = smooth3(fat, 6, false);
-  const jigS = smooth3(jig, 4, false);
-  geo.morphAttributes.position = [new THREE.Float32BufferAttribute(fatS, 3), new THREE.Float32BufferAttribute(thin, 3), new THREE.Float32BufferAttribute(jigS, 3)];
-  geo.morphTargetsRelative = true;
-  geo.computeBoundingSphere();
-  geo.boundingSphere.radius += 0.6;
-  const body = { geo, region, cheek, J, n };
-  cache.set(v, body);
-  return body;
-}
-
 export function makeSkeleton(J) {
   const P = bonePos(J);
   const bones = {};
@@ -418,88 +91,728 @@ export function makeSkeleton(J) {
     bones[name].position.set(a[0] - pp[0], a[1] - pp[1], a[2] - pp[2]);
     bones[par].add(bones[name]);
   }
-  const list = BONES.map((n) => bones[n]);
-  return { bones, list, skeleton: new THREE.Skeleton(list) };
+  return { bones, list: BONES.map((n) => bones[n]), skeleton: new THREE.Skeleton(BONES.map((n) => bones[n])) };
 }
 
-// ---- hair -----------------------------------------------------------------------------------------------
+// ---- mesh accumulator ---------------------------------------------------------------------------
+// A part is generated by gen(fat, thin) -> { pos: Float32Array, idx: [], w: per-vertex weights, region, extra }
+// Topology must not depend on fat/thin so the difference becomes the morph target.
+class Acc {
+  constructor() {
+    this.parts = [];
+  }
+  add(gen, cloth = false) {
+    const base = gen(0, 0, 0);
+    const fat = gen(1, 0, 0);
+    const thin = gen(0, 1, 0);
+    const jig = gen(0, 0, 1);
+    this.parts.push({ base, fat, thin, jig, cloth });
+  }
+  build() {
+    let n = 0;
+    let ni = 0;
+    for (const p of this.parts) {
+      n += p.base.pos.length / 3;
+      ni += p.base.idx.length;
+    }
+    const pos = new Float32Array(n * 3);
+    const fat = new Float32Array(n * 3);
+    const thin = new Float32Array(n * 3);
+    const jig = new Float32Array(n * 3);
+    const posF = new Float32Array(n * 3);
+    const posT = new Float32Array(n * 3);
+    const skinIndex = new Uint16Array(n * 4);
+    const skinWeight = new Float32Array(n * 4);
+    const region = new Uint8Array(n);
+    const cheek = new Float32Array(n);
+    const index = n > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+    let o = 0;
+    let oi = 0;
+    let clothStart = -1;
+    for (const p of this.parts) {
+      const b = p.base;
+      if (p.cloth && clothStart < 0) clothStart = oi;
+      const m = b.pos.length / 3;
+      for (let i = 0; i < m * 3; i++) {
+        pos[o * 3 + i] = b.pos[i];
+        posF[o * 3 + i] = p.fat.pos[i];
+        posT[o * 3 + i] = p.thin.pos[i];
+        fat[o * 3 + i] = p.fat.pos[i] - b.pos[i];
+        thin[o * 3 + i] = p.thin.pos[i] - b.pos[i];
+        jig[o * 3 + i] = p.jig.pos[i] - b.pos[i];
+      }
+      for (let i = 0; i < m; i++) {
+        const ws = b.w[i];
+        let sum = 0;
+        for (const [, w] of ws) sum += w;
+        for (let k = 0; k < 4; k++) {
+          if (k < ws.length) {
+            skinIndex[(o + i) * 4 + k] = BI[ws[k][0]];
+            skinWeight[(o + i) * 4 + k] = ws[k][1] / sum;
+          }
+        }
+        region[o + i] = typeof b.region === 'function' ? b.region(i) : b.region;
+        cheek[o + i] = b.cheek ? b.cheek[i] : 0;
+      }
+      for (let i = 0; i < b.idx.length; i++) index[oi + i] = b.idx[i] + o;
+      o += m;
+      oi += b.idx.length;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setIndex(new THREE.BufferAttribute(index, 1));
+    geo.computeVertexNormals();
+    const nBase = geo.attributes.normal.array;
+    const normalsOf = (P) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+      g.setIndex(new THREE.BufferAttribute(index, 1));
+      g.computeVertexNormals();
+      const nn = g.attributes.normal.array;
+      const d = new Float32Array(nn.length);
+      for (let i = 0; i < nn.length; i++) d[i] = nn[i] - nBase[i];
+      return d;
+    };
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndex, 4));
+    geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeight, 4));
+    geo.morphAttributes.position = [new THREE.Float32BufferAttribute(fat, 3), new THREE.Float32BufferAttribute(thin, 3), new THREE.Float32BufferAttribute(jig, 3)];
+    geo.morphAttributes.normal = [new THREE.Float32BufferAttribute(normalsOf(posF), 3), new THREE.Float32BufferAttribute(normalsOf(posT), 3), new THREE.Float32BufferAttribute(new Float32Array(n * 3), 3)];
+    geo.morphTargetsRelative = true;
+    if (clothStart < 0) clothStart = ni;
+    geo.addGroup(0, clothStart, 0);
+    geo.addGroup(clothStart, ni - clothStart, 1);
+    geo.computeBoundingSphere();
+    geo.boundingSphere.radius += 1.2;
+    return { geo, region, cheek, n };
+  }
+}
+
+// grid of rings -> triangles (rings wrap around; optional pole caps)
+function ringIndices(nr, ns, capStart, capEnd, offset = 0) {
+  const idx = [];
+  for (let r = 0; r < nr - 1; r++)
+    for (let s = 0; s < ns; s++) {
+      const a = offset + r * ns + s;
+      const b = offset + r * ns + ((s + 1) % ns);
+      const c = offset + (r + 1) * ns + s;
+      const d = offset + (r + 1) * ns + ((s + 1) % ns);
+      idx.push(a, c, b, b, c, d);
+    }
+  return idx;
+}
+
+// Catmull-Rom resample of a table of rows (each row an array of numbers) with `sub` steps per span
+function resample(rows, sub) {
+  const out = [];
+  const n = rows.length;
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = rows[Math.max(0, i - 1)];
+    const p1 = rows[i];
+    const p2 = rows[i + 1];
+    const p3 = rows[Math.min(n - 1, i + 2)];
+    for (let k = 0; k < sub; k++) {
+      const t = k / sub;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      out.push(p1.map((_, j) => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t2 + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t3)));
+    }
+  }
+  out.push(rows[n - 1].slice());
+  return out;
+}
+
+// ---- torso profile -------------------------------------------------------------------------------
+// columns: y, halfWidth, frontDepth, backDepth, zCentre, fatW, fatFront, fatBack (multipliers at fat = 1)
+const TORSO_F = [
+  [1.625, 0.045, 0.045, 0.045, -0.005, 1.9, 2.0, 1.9],
+  [1.595, 0.07, 0.055, 0.055, -0.008, 2.1, 2.2, 2.0],
+  [1.565, 0.135, 0.068, 0.066, -0.012, 2.3, 2.2, 2.1],
+  [1.53, 0.172, 0.08, 0.074, -0.012, 2.35, 2.3, 2.3],
+  [1.47, 0.164, 0.098, 0.082, -0.006, 2.6, 2.8, 2.6],
+  [1.4, 0.152, 0.104, 0.088, 0.0, 2.6, 3.0, 2.8],
+  [1.33, 0.133, 0.092, 0.084, 0.0, 3.1, 4.0, 3.1],
+  [1.24, 0.113, 0.08, 0.075, 0.0, 3.6, 5.6, 3.5],
+  [1.14, 0.126, 0.083, 0.08, 0.0, 3.8, 6.3, 3.7],
+  [1.05, 0.158, 0.088, 0.098, -0.004, 3.3, 5.0, 3.9],
+  [0.97, 0.158, 0.082, 0.1, -0.01, 3.0, 3.6, 4.0],
+  [0.91, 0.13, 0.07, 0.08, -0.01, 2.6, 2.8, 3.2],
+  [0.875, 0.075, 0.045, 0.05, -0.01, 2.2, 2.2, 2.4],
+  [0.858, 0.01, 0.008, 0.008, -0.01, 1, 1, 1],
+];
+const TORSO_M = [
+  [1.625, 0.055, 0.055, 0.055, -0.005, 1.8, 1.9, 1.8],
+  [1.595, 0.085, 0.06, 0.06, -0.008, 2.0, 2.0, 1.9],
+  [1.565, 0.16, 0.075, 0.072, -0.012, 2.2, 2.1, 2.0],
+  [1.53, 0.196, 0.088, 0.08, -0.012, 2.25, 2.2, 2.2],
+  [1.47, 0.182, 0.1, 0.088, -0.006, 2.1, 2.5, 2.3],
+  [1.4, 0.168, 0.1, 0.09, 0.0, 2.4, 3.0, 2.6],
+  [1.33, 0.152, 0.092, 0.086, 0.0, 2.8, 4.2, 3.0],
+  [1.24, 0.135, 0.088, 0.08, 0.0, 3.2, 5.6, 3.3],
+  [1.14, 0.135, 0.09, 0.082, 0.0, 3.4, 6.2, 3.4],
+  [1.05, 0.145, 0.088, 0.092, -0.004, 3.1, 4.8, 3.6],
+  [0.97, 0.142, 0.08, 0.092, -0.01, 2.8, 3.4, 3.6],
+  [0.91, 0.122, 0.068, 0.076, -0.01, 2.5, 2.7, 3.0],
+  [0.875, 0.075, 0.045, 0.05, -0.01, 2.2, 2.2, 2.4],
+  [0.858, 0.01, 0.008, 0.008, -0.01, 1, 1, 1],
+];
+
+const SEG = 56;
+// point on the torso surface (ring row r, angle a) for given fat/thin; margin pushes outward (clothing shells)
+function torsoPoint(row, a, fat, thin, female, margin, jig) {
+  const [y0, w0, df0, db0, cz, mw, mf, mb] = row;
+  // fat also sags the belly a little
+  const thinK = 1 - 0.2 * thin * (y0 < 1.5 && y0 > 0.9 ? 1 : 0.3);
+  const w = w0 * lerp(1, mw, fat) * thinK;
+  const df = df0 * lerp(1, mf, fat) * thinK;
+  const db = db0 * lerp(1, mb, fat) * thinK;
+  const s = Math.sin(a);
+  const c = Math.cos(a);
+  const dep = lerp(db, df, smooth(-0.35, 0.35, c));
+  let x = w * s;
+  let z = cz + dep * c;
+  let y = y0;
+  if (female) {
+    const spread = 1 + fat * 1.6;
+    const bust = 0.032 * (1 + fat * 1.3);
+    for (const sx of [1, -1]) {
+      const g = Math.exp(-(((x - sx * 0.066 * spread) / (0.05 * spread)) ** 2) - (((y0 - 1.405) / (0.05 + fat * 0.03)) ** 2)) * Math.max(0, c) ** 1.4;
+      z += bust * g;
+    }
+  }
+  if (jig) {
+    const g = Math.exp(-(((y0 - 1.15) / 0.13) ** 2)) * Math.max(0, c);
+    z += 0.06 * g;
+    y -= 0.04 * g;
+  }
+  // outward margin along the horizontal normal of the ellipse
+  if (margin) {
+    const nx = s / Math.max(w, 1e-4);
+    const nz = c / Math.max(dep, 1e-4);
+    const l = Math.hypot(nx, nz) || 1;
+    x += (nx / l) * margin;
+    z += (nz / l) * margin;
+  }
+  return [x, y, z];
+}
+
+function torsoWeights(y) {
+  if (y > 1.6) return [['neck', smooth(1.6, 1.64, y)], ['chest', 1 - smooth(1.6, 1.64, y)]];
+  if (y > 1.32) return [['chest', 1]];
+  if (y > 1.2) return [['chest', smooth(1.2, 1.32, y)], ['spine', 1 - smooth(1.2, 1.32, y)]];
+  if (y > 1.06) return [['spine', smooth(1.06, 1.2, y)], ['hips', 1 - smooth(1.06, 1.2, y)]];
+  return [['hips', 1]];
+}
+
+// torso / clothing shell between yTop..yBot (rows of the resampled profile)
+function torsoGen(v, { yTop = 9, yBot = -9, margin = 0, region = R_SKIN, roll = false, skirtTo = null, flare = 0.26 } = {}) {
+  const female = v !== 'boy';
+  const table = resample(female ? TORSO_F : TORSO_M, 5);
+  let rows = table.filter((r) => r[0] <= yTop + 1e-6 && r[0] >= yBot - 1e-6);
+  return (fat, thin, jig) => {
+    const pos = [];
+    const w = [];
+    const shade = [];
+    const ringsYs = [];
+    let rr = rows.slice();
+    // dress: fabric drapes - below the bust it never narrows again (A-line), then flares into a skirt
+    let drape = null;
+    if (skirtTo != null) {
+      rr = rows.filter((r) => r[0] >= 0.94);
+      const last = rr[rr.length - 1];
+      const steps = 16;
+      for (let i = 1; i <= steps; i++) {
+        const t = i / steps;
+        const y = lerp(last[0], skirtTo, t);
+        rr.push([y, last[1], last[2], last[3], last[4], last[5], last[6], last[7], t]);
+      }
+      drape = { w: 0, f: 0, b: 0 };
+    }
+    // pass 1: effective draped sizes per ring, then smooth them along the dress
+    const eff = [];
+    if (drape) {
+      for (const row of rr) {
+        const thinK = 1 - 0.2 * thin;
+        let ew = row[1] * lerp(1, row[5], fat) * thinK;
+        let ef = row[2] * lerp(1, row[6], fat) * thinK;
+        let eb = row[3] * lerp(1, row[7], fat) * thinK;
+        if (row[0] < 1.36) {
+          ew = Math.max(ew, drape.w);
+          ef = Math.max(ef, drape.f);
+          eb = Math.max(eb, drape.b);
+        }
+        const cover = smooth(1.13, 1.0, row[0]);
+        ew = Math.max(ew, (0.205 + 0.33 * fat) * cover);
+        ef = Math.max(ef, 0.1 * cover);
+        eb = Math.max(eb, 0.115 * cover);
+        if (row[0] < 1.36) {
+          drape.w = ew;
+          drape.f = ef;
+          drape.b = eb;
+        }
+        eff.push([ew, ef, eb]);
+      }
+      for (let pass = 0; pass < 4; pass++) {
+        const cp = eff.map((e) => e.slice());
+        for (let i = 1; i < eff.length - 1; i++) {
+          if (rr[i][0] >= 1.36) continue;
+          for (let j = 0; j < 3; j++) eff[i][j] = Math.max(cp[i][j], 0.25 * cp[i - 1][j] + 0.5 * cp[i][j] + 0.25 * cp[i + 1][j]);
+        }
+      }
+    }
+    for (let ri = 0; ri < rr.length; ri++) {
+      const row0 = rr[ri];
+      let row = row0;
+      if (drape) {
+        // flare eases in smoothly (no crease where the skirt starts)
+        const st = Math.pow(clamp01((1.08 - row[0]) / (1.08 - skirtTo)), 1.7);
+        const k = 1 + st * flare * 1.25;
+        const [ew, ef, eb] = eff[ri];
+        row = [row[0], ew * k, ef * (1 + st * flare), eb * k, row[4], 1, 1, 1];
+      }
+      ringsYs.push(row[0]);
+      for (let s = 0; s < SEG; s++) {
+        const a = (s / SEG) * Math.PI * 2;
+        let p;
+        if (!drape || row0[0] >= 1.36) p = torsoPoint(row0, a, fat, thin, female, margin, jig);
+        else {
+          // draped ring, but never inside the body (bust, belly or butt)
+          p = torsoPoint(row, a, 0, 0, false, margin, 0);
+          if (row0[8] === undefined) {
+            const pb = torsoPoint(row0, a, fat, thin, female, margin, jig);
+            const rp = Math.hypot(p[0], p[2] - row[4]);
+            const rb = Math.hypot(pb[0], pb[2] - row[4]);
+            if (rb > rp) p = pb;
+          }
+        }
+        pos.push(...p);
+        let ww = torsoWeights(row[0]);
+        if (skirtTo != null && row[0] < 1.0) {
+          // the skirt follows the legs: front panel most, back panel least
+          const t = clamp01((1.0 - row[0]) / (1.0 - skirtTo));
+          const front = Math.max(0, Math.cos(a));
+          const tw = t * (0.25 + 0.45 * front) * (0.55 + 0.45 * Math.abs(Math.sin(a)));
+          const xs = Math.sin(a);
+          const kL = clamp01(0.5 + xs * 1.5);
+          ww = [['hips', 1 - tw], ['thighL', tw * kL], ['thighR', tw * (1 - kL)]];
+        }
+        w.push(ww);
+        shade.push(0);
+      }
+    }
+    // rolled hem (inside lip) so open edges never show the inside
+    const nr0 = rr.length;
+    if (roll) {
+      for (const edge of [0, nr0 - 1]) {
+        const row = rr[edge];
+        const dir = edge === 0 ? -1 : 1;
+        for (let s = 0; s < SEG; s++) {
+          const a = (s / SEG) * Math.PI * 2;
+          const p = torsoPoint(row, a, fat, thin, female, margin - 0.012, jig);
+          p[1] += dir * 0.012;
+          pos.push(...p);
+          w.push(w[edge * SEG + s]);
+          shade.push(-1);
+        }
+      }
+    }
+    let idx = ringIndices(nr0, SEG, false, false);
+    if (roll) {
+      const top = nr0 * SEG;
+      const bot = top + SEG;
+      for (let s = 0; s < SEG; s++) {
+        const s2 = (s + 1) % SEG;
+        // top edge: from lip ring to row 0
+        idx.push(top + s, s, top + s2, top + s2, s, s2);
+        const r = (nr0 - 1) * SEG;
+        idx.push(r + s, bot + s, r + s2, r + s2, bot + s, bot + s2);
+      }
+    } else if (yTop >= 1.62) {
+      // close the neck end with a pole
+      const c = pos.length / 3;
+      const r0 = rr[0];
+      pos.push(0, r0[0] + 0.005, r0[4]);
+      w.push(torsoWeights(r0[0]));
+      shade.push(0);
+      for (let s = 0; s < SEG; s++) idx.push(c, s, (s + 1) % SEG);
+    }
+    if (yBot <= 0.86 && skirtTo == null) {
+      const c = pos.length / 3;
+      const rl = rr[nr0 - 1];
+      pos.push(0, rl[0] - 0.004, rl[4]);
+      w.push([['hips', 1]]);
+      shade.push(0);
+      const r = (nr0 - 1) * SEG;
+      for (let s = 0; s < SEG; s++) idx.push(r + s, c, r + ((s + 1) % SEG));
+    }
+    return { pos: new Float32Array(pos), idx, w, region, cheek: Float32Array.from(shade) };
+  };
+}
+
+// ---- limbs: tube along a joint chain --------------------------------------------------------------
+function frame(t) {
+  // t: tangent; returns [U (lateral), V (front-ish)]
+  let ref = [0, 0, 1];
+  if (Math.abs(t[2]) > 0.9) ref = [1, 0, 0];
+  let u = [t[1] * ref[2] - t[2] * ref[1], t[2] * ref[0] - t[0] * ref[2], t[0] * ref[1] - t[1] * ref[0]];
+  let l = Math.hypot(...u);
+  u = u.map((x) => x / l);
+  let v = [u[1] * t[2] - u[2] * t[1], u[2] * t[0] - u[0] * t[2], u[0] * t[1] - u[1] * t[0]];
+  l = Math.hypot(...v);
+  v = v.map((x) => x / l);
+  if (v[2] < 0) v = v.map((x) => -x);
+  // lateral axis chosen so ring winding faces outward
+  u = [v[1] * t[2] - v[2] * t[1], v[2] * t[0] - v[0] * t[2], v[0] * t[1] - v[1] * t[0]];
+  return [u, v];
+}
+
+// pts: joint chain; prof(t, fat, thin) -> [rx, rz, backBulge]; wts(t) -> weights; capEnd rounds the far end
+function tubeGen(pts, prof, wts, { rings = 34, segs = 26, region = R_SKIN, margin = 0, t0 = 0, t1 = 1, capStart = false, capEnd = true, startIn = 0 } = {}) {
+  // arc length param
+  const P = pts.map((p) => p.slice());
+  if (startIn) {
+    const d = [P[0][0] - P[1][0], P[0][1] - P[1][1], P[0][2] - P[1][2]];
+    const l = Math.hypot(...d);
+    P[0] = [P[0][0] + (d[0] / l) * startIn, P[0][1] + (d[1] / l) * startIn, P[0][2] + (d[2] / l) * startIn];
+  }
+  const L = [0];
+  for (let i = 1; i < P.length; i++) L.push(L[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1], P[i][2] - P[i - 1][2]));
+  const total = L[L.length - 1];
+  const at = (t) => {
+    const d = t * total;
+    let i = 1;
+    while (i < L.length - 1 && L[i] < d) i++;
+    const k = (d - L[i - 1]) / Math.max(1e-6, L[i] - L[i - 1]);
+    const a = P[i - 1];
+    const b = P[i];
+    const tan = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const tl = Math.hypot(...tan);
+    return [[a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k], tan.map((x) => x / tl)];
+  };
+  return (fat, thin) => {
+    const pos = [];
+    const w = [];
+    const ts = [];
+    for (let r = 0; r < rings; r++) ts.push(lerp(t0, t1, r / (rings - 1)));
+    let ringCount = 0;
+    const pushRing = (t, scale = 1, push = 0) => {
+      const [c, tan] = at(t);
+      const [u, v] = frame(tan);
+      const [rx, rz, bulge = 0] = prof(t, fat, thin);
+      for (let s = 0; s < segs; s++) {
+        const a = (s / segs) * Math.PI * 2;
+        const cs = Math.cos(a);
+        const sn = Math.sin(a);
+        const back = cs < 0 ? -cs * bulge : 0;
+        const rrx = (rx + margin) * scale;
+        const rrz = (rz + margin + back) * scale;
+        pos.push(c[0] + u[0] * sn * rrx + v[0] * cs * rrz + tan[0] * push, c[1] + u[1] * sn * rrx + v[1] * cs * rrz + tan[1] * push, c[2] + u[2] * sn * rrx + v[2] * cs * rrz + tan[2] * push);
+        w.push(wts(t));
+      }
+      ringCount++;
+    };
+    for (const t of ts) pushRing(t);
+    // rounded end: a few shrinking rings past the end
+    if (capEnd) {
+      const [rx] = prof(t1, fat, thin);
+      for (const k of [0.92, 0.72, 0.4]) pushRing(t1, k, Math.sqrt(1 - k * k) * (rx + margin));
+    }
+    const idx = ringIndices(ringCount, segs, false, false);
+    if (capEnd) {
+      const [c, tan] = at(t1);
+      const [rx] = prof(t1, fat, thin);
+      const pole = pos.length / 3;
+      pos.push(c[0] + tan[0] * (rx + margin), c[1] + tan[1] * (rx + margin), c[2] + tan[2] * (rx + margin));
+      w.push(wts(t1));
+      const r = (ringCount - 1) * segs;
+      for (let s = 0; s < segs; s++) idx.push(r + s, pole, r + ((s + 1) % segs));
+    }
+    if (capStart) {
+      const [c] = at(t0);
+      const pole = pos.length / 3;
+      pos.push(c[0], c[1], c[2]);
+      w.push(wts(t0));
+      for (let s = 0; s < segs; s++) idx.push(pole, s, (s + 1) % segs);
+    }
+    return { pos: new Float32Array(pos), idx, w, region };
+  };
+}
+
+// ---- head (ellipsoid with jaw, nose, chin; fat adds cheeks + double chin) ----------------------------
+function headGen(v) {
+  const male = v === 'boy';
+  const base = new THREE.SphereGeometry(1, 48, 34);
+  const src = base.attributes.position.array.slice();
+  const index = Array.from(base.index.array);
+  base.dispose();
+  const R = [0.102, 0.128, 0.118];
+  const C = [0, 1.785, 0.012];
+  return (fat) => {
+    const pos = new Float32Array(src.length);
+    const cheek = new Float32Array(src.length / 3);
+    for (let i = 0; i < src.length; i += 3) {
+      let x = src[i];
+      let y = src[i + 1];
+      let z = src[i + 2];
+      // jaw taper + chin
+      const low = smooth(0.05, -0.95, y);
+      x *= 1 - (male ? 0.16 : 0.24) * low + fat * 0.45 * low;
+      z *= 1 - 0.06 * low + fat * 0.3 * low;
+      if (z > 0) z += 0.08 * Math.exp(-((x / 0.35) ** 2) - (((y + 0.72) / 0.25) ** 2));
+      // nose
+      if (z > 0) z += 0.15 * Math.exp(-((x / 0.11) ** 2) - (((y + 0.05) / 0.2) ** 2)) * z;
+      // double chin when heavy
+      if (y < -0.55) {
+        const k = smooth(-0.55, -0.95, y);
+        y -= fat * 0.25 * k;
+        z += fat * 0.2 * k * Math.max(0, z + 0.3);
+      }
+      pos[i] = C[0] + x * R[0];
+      pos[i + 1] = C[1] + y * R[1];
+      pos[i + 2] = C[2] + z * R[2];
+      // blush mask
+      for (const s of [1, -1]) {
+        const dx = (src[i] - s * 0.56) / 0.26;
+        const dy = (src[i + 1] + 0.3) / 0.2;
+        if (src[i + 2] > 0.3) cheek[i / 3] = Math.max(cheek[i / 3], Math.exp(-(dx * dx + dy * dy)));
+      }
+    }
+    const w = Array.from({ length: src.length / 3 }, (_, k) => (pos[k * 3 + 1] < 1.7 ? [['neck', 0.5], ['head', 0.5]] : [['head', 1]]));
+    return { pos, idx: index, w, region: R_SKIN, cheek };
+  };
+}
+
+// rigid ellipsoid part (ears, hands, shoes)
+function blobGen(c, r, bone, region, { seg = 20, fatScale = 1.25, rot = null } = {}) {
+  const g = new THREE.SphereGeometry(1, seg, Math.max(8, Math.round(seg * 0.7)));
+  if (rot) g.rotateX(rot[0]).rotateY(rot[1]).rotateZ(rot[2]);
+  const src = g.attributes.position.array.slice();
+  const idx = Array.from(g.index.array);
+  g.dispose();
+  return (fat) => {
+    const k = lerp(1, fatScale, fat);
+    const pos = new Float32Array(src.length);
+    for (let i = 0; i < src.length; i += 3) {
+      pos[i] = c[0] + src[i] * r[0] * k;
+      pos[i + 1] = c[1] + src[i + 1] * r[1] * (0.5 + 0.5 * k);
+      pos[i + 2] = c[2] + src[i + 2] * r[2] * k;
+    }
+    return { pos, idx, w: Array.from({ length: src.length / 3 }, () => [[bone, 1]]), region };
+  };
+}
+
+// ---- profiles ------------------------------------------------------------------------------------------------
+function legProf(male) {
+  return (t, fat, thin) => {
+    // t: 0 hip -> 0.5 knee -> 1 ankle
+    const thigh = lerp(male ? 0.092 : 0.09, male ? 0.06 : 0.056, smooth(0.0, 0.46, t));
+    const calfBump = 0.016 * Math.exp(-(((t - 0.66) / 0.1) ** 2));
+    const shin = lerp(0.052, 0.031, smooth(0.52, 1.0, t)) + calfBump * 0.6;
+    let r = t < 0.5 ? thigh : lerp(thigh, shin, smooth(0.44, 0.56, t));
+    const fk = t < 0.5 ? lerp(3.0, 2.2, t / 0.5) : lerp(2.2, 1.5, (t - 0.5) / 0.5);
+    r *= lerp(1, fk, fat) * (1 - 0.18 * thin);
+    return [r, r * 0.97, calfBump * lerp(1, 2, fat)];
+  };
+}
+function legW(t) {
+  if (t < 0.08) return [['hips', 1 - smooth(0, 0.08, t)], ['thigh', smooth(0, 0.08, t)]];
+  if (t < 0.45) return [['thigh', 1]];
+  if (t < 0.56) return [['thigh', 1 - smooth(0.45, 0.56, t)], ['shin', smooth(0.45, 0.56, t)]];
+  if (t < 0.96) return [['shin', 1]];
+  return [['shin', 0.6], ['foot', 0.4]];
+}
+function armProf(male) {
+  const k = male ? 1.12 : 1;
+  return (t, fat, thin) => {
+    // t: 0 shoulder -> 0.53 elbow -> 1 wrist
+    const up = lerp(0.05, 0.036, smooth(0.05, 0.5, t)) * k;
+    const lo = (lerp(0.036, 0.024, smooth(0.55, 1, t)) + 0.006 * Math.exp(-(((t - 0.66) / 0.1) ** 2))) * k;
+    let r = t < 0.53 ? up : lerp(up, lo, smooth(0.48, 0.58, t));
+    const fk = t < 0.53 ? lerp(2.7, 2.2, t / 0.53) : lerp(2.1, 1.45, (t - 0.53) / 0.47);
+    r *= lerp(1, fk, fat) * (1 - 0.15 * thin);
+    return [r, r * 0.95, 0];
+  };
+}
+function armW(t) {
+  if (t < 0.1) return [['chest', 1 - smooth(-0.05, 0.1, t)], ['upperArm', smooth(-0.05, 0.1, t)]];
+  if (t < 0.47) return [['upperArm', 1]];
+  if (t < 0.58) return [['upperArm', 1 - smooth(0.47, 0.58, t)], ['forearm', smooth(0.47, 0.58, t)]];
+  if (t < 0.95) return [['forearm', 1]];
+  return [['forearm', 0.5], ['hand', 0.5]];
+}
+const sideW = (fn, k) => (t) => fn(t).map(([b, w]) => [b === 'thigh' || b === 'shin' || b === 'foot' || b === 'upperArm' || b === 'forearm' || b === 'hand' ? b + k : b, w]);
+
+// ---- assemble a variant -----------------------------------------------------------------------------------------
+const cache = new Map();
+export function getBody(v) {
+  if (cache.has(v)) return cache.get(v);
+  const male = v === 'boy';
+  const J = joints(v);
+  const A = new Acc();
+  // skin body
+  A.add(torsoGen(v, { region: R_SKIN }));
+  A.add(tubeGen([J.neck, [0, 1.73, 0.005]], (t, fat, thin) => [lerp(male ? 0.055 : 0.046, male ? 0.05 : 0.042, t) * lerp(1, 2.4 - t * 0.6, fat) * (1 - 0.1 * thin), lerp(male ? 0.055 : 0.046, male ? 0.05 : 0.042, t) * lerp(1, 2.4 - t * 0.6, fat), 0], (t) => [['neck', 1 - t * 0.5], ['head', t * 0.5]], { rings: 10, segs: 28, capEnd: false }));
+  A.add(headGen(v));
+  for (const s of [1, -1]) {
+    const k = s > 0 ? 'L' : 'R';
+    A.add(blobGen([s * 0.1, 1.777, 0.0], [0.015, 0.03, 0.022], 'head', R_SKIN, { seg: 14, fatScale: 1.2 }));
+    A.add(tubeGen([J['hip' + k].map((x, i) => (i === 1 ? x + 0.03 : x)), J['knee' + k], J['ankle' + k]], legProf(male), sideW(legW, k), { rings: 42, segs: 28, capEnd: true }));
+    A.add(tubeGen([J['shoulder' + k], J['elbow' + k], J['wrist' + k]], armProf(male), sideW(armW, k), { rings: 34, segs: 24, capEnd: false, startIn: 0.05 }));
+    {
+      const sh = J['shoulder' + k];
+      A.add(blobGen([sh[0] - s * 0.01, sh[1] - 0.005, sh[2]], [0.056, 0.05, 0.052].map((x) => x * (male ? 1.12 : 1)), 'upperArm' + k, R_SKIN, { seg: 24, fatScale: 2.5 }));
+    }
+    // hand (mitten) + thumb
+    const wr = J['wrist' + k];
+    const hd = J['hand' + k];
+    A.add(tubeGen([wr, hd], (t, fat) => [lerp(0.028, 0.03, Math.sin(t * Math.PI)) * (male ? 1.12 : 1) * lerp(1, 1.4, fat), 0.016 * (male ? 1.12 : 1) * lerp(1, 1.4, fat), 0], () => [['hand' + k, 1]], { rings: 10, segs: 16, capEnd: true, startIn: 0.015 }));
+    A.add(blobGen([wr[0] + s * 0.014, 1.1, 0.03], [0.011, 0.022, 0.011], 'hand' + k, R_SKIN, { seg: 10, fatScale: 1.4, rot: [0.3, 0, s * 0.5] }));
+    // shoes
+    const an = J['ankle' + k];
+    const to = J['toe' + k];
+    A.add(tubeGen([[an[0], 0.075, -0.045], [to[0], 0.03, to[2]]], (t, fat) => [lerp(male ? 0.045 : 0.034, male ? 0.04 : 0.026, t) * lerp(1, 1.35, fat), lerp(male ? 0.04 : 0.03, 0.02, t) * lerp(1, 1.2, fat), 0], () => [['foot' + k, 1]], { rings: 12, segs: 18, region: R_SHOE, capEnd: true, capStart: true }));
+    if (!male) A.add(tubeGen([[s * 0.115, 0.07, -0.05], [s * 0.115, 0.0, -0.06]], () => [0.011, 0.011, 0], () => [['foot' + k, 1]], { rings: 4, segs: 10, region: R_SHOE, capEnd: true }));
+  }
+  // clothing
+  if (v === 'dress') {
+    A.add(torsoGen(v, { yTop: 1.47, margin: 0.007, region: R_TOP, skirtTo: 0.62, flare: 0.3 }), true);
+    // straps
+    for (const s of [1, -1]) {
+      A.add((fat, thin, jig) => {
+        const female = true;
+        const table = resample(TORSO_F, 5);
+        const rowAt = (y) => table.reduce((b, r) => (Math.abs(r[0] - y) < Math.abs(b[0] - y) ? r : b));
+        const pos = [];
+        const w = [];
+        const N = 16;
+        const W = 0.012;
+        for (let i = 0; i <= N; i++) {
+          const t = i / N;
+          // front (t=0) over the shoulder to the back (t=1)
+          const y = 1.465 + Math.sin(t * Math.PI) * 0.1;
+          const a = lerp(0.45, Math.PI - 0.5, t) * (s > 0 ? 1 : -1);
+          const row = rowAt(y).slice();
+          for (const off of [-1, 1]) {
+            const aa = a + (off * W) / Math.max(0.05, row[1] * lerp(1, row[5], fat));
+            const p = torsoPoint(row, aa, fat, thin, female, 0.008, jig);
+            pos.push(...p);
+            w.push(torsoWeights(y));
+          }
+        }
+        const idx = [];
+        for (let i = 0; i < N; i++) {
+          const a0 = i * 2;
+          idx.push(a0, a0 + 2, a0 + 1, a0 + 1, a0 + 2, a0 + 3);
+          idx.push(a0, a0 + 1, a0 + 2, a0 + 1, a0 + 3, a0 + 2);
+        }
+        return { pos: new Float32Array(pos), idx, w, region: R_TOP };
+      }, true);
+    }
+  } else {
+    // shirt: torso shell + short sleeves
+    A.add(torsoGen(v, { yTop: male ? 1.585 : 1.56, yBot: 1.05, margin: 0.013, region: R_TOP }), true);
+    // shorts: hip shell + leg sleeves
+    A.add(torsoGen(v, { yTop: 1.14, margin: 0.008, region: R_BOTTOM, yBot: 0.858 }), true);
+    for (const s of [1, -1]) {
+      const k = s > 0 ? 'L' : 'R';
+      A.add(tubeGen([J['shoulder' + k], J['elbow' + k], J['wrist' + k]], armProf(male), sideW(armW, k), { rings: 10, segs: 24, region: R_TOP, margin: 0.009, t0: 0, t1: male ? 0.33 : 0.26, capEnd: false, startIn: 0.06 }), true);
+      A.add(tubeGen([J['hip' + k].map((x, i) => (i === 1 ? x + 0.03 : x)), J['knee' + k], J['ankle' + k]], legProf(male), sideW(legW, k), { rings: 12, segs: 28, region: R_BOTTOM, margin: 0.01, t0: 0, t1: male ? 0.34 : 0.24, capEnd: false }), true);
+    }
+  }
+  const built = A.build();
+  const body = { ...built, J };
+  cache.set(v, body);
+  return body;
+}
+
+// ---- hair (clean primitive shells) ----------------------------------------------------------------------------------
 const hairCache = new Map();
 export function getHair(style) {
   if (hairCache.has(style)) return hairCache.get(style);
   const HC = [0, 1.785, 0.012];
-  const P = [];
-  const add = (p, k = 0.02, op = 'add') => P.push({ p, k, op });
-  const plane = (y0, slope, k = 0.016) => ({ p: { d: (x, y, z) => (y0 + slope * z - y) * 0.85, box: [-1, -1, -1, 1, 1, 1] }, k, op: 'cut' });
-  const cap = (grow = 0.011, y0 = 1.77, slope = 0.72) => {
-    add(ellipsoid([HC[0], HC[1] + 0.01, HC[2] - 0.008], [0.102 + grow, 0.128 + grow, 0.118 + grow]), 0);
-    P.push(plane(y0, slope));
+  const parts = [];
+  const add = (g) => {
+    g.deleteAttribute('uv');
+    parts.push(g.index ? g : g);
   };
+  const cap = (theta = 0.5, tilt = -0.55, grow = 0.013, dy = 0.008) => {
+    const g = new THREE.SphereGeometry(1, 48, 24, 0, Math.PI * 2, 0, Math.PI * theta);
+    g.scale(0.102 + grow, 0.128 + grow, 0.118 + grow);
+    g.rotateX(tilt);
+    g.translate(HC[0], HC[1] + dy, HC[2] - 0.01);
+    add(g);
+    // back volume so the head reads round from behind
+    const b = new THREE.SphereGeometry(1, 32, 20);
+    b.scale(0.104, 0.112, 0.1);
+    b.translate(0, 1.772, -0.04);
+    add(b);
+  };
+  const ell = (c, r, rot = [0, 0, 0], seg = 28) => {
+    const g = new THREE.SphereGeometry(1, seg, Math.round(seg * 0.7));
+    g.scale(r[0], r[1], r[2]);
+    g.rotateX(rot[0]).rotateY(rot[1]).rotateZ(rot[2]);
+    g.translate(c[0], c[1], c[2]);
+    add(g);
+  };
+  const tube = (a, b, r0, r1, seg = 18) => {
+    const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    const g = new THREE.CylinderGeometry(r1, r0, d.length(), seg, 1, false);
+    g.translate(0, d.length() / 2, 0);
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
+    g.applyQuaternion(q);
+    g.translate(a[0], a[1], a[2]);
+    add(g);
+    ell(b, [r1, r1, r1], [0, 0, 0], 14);
+  };
+  const fringe = (side = 1) => ell([0.025 * side, 1.872, 0.09], [0.085, 0.024, 0.034], [0.2, 0, -0.22 * side]);
   if (style === 'afro') {
-    add(ellipsoid([0, 1.84, -0.02], [0.17, 0.16, 0.16]), 0);
-    P.push(plane(1.775, 0.55));
+    ell([0, 1.85, -0.02], [0.17, 0.16, 0.16], [0, 0, 0], 40);
   } else if (style === 'short' || style === 'spiky' || style === 'topknot') {
-    cap(0.009, 1.795, 0.55);
+    cap(0.47, -0.6, 0.01, 0.01);
+    ell([0.02, 1.875, 0.085], [0.075, 0.022, 0.03], [0.15, 0, -0.15]);
   } else if (style === 'bob') {
-    cap(0.012, 1.765, 0.7);
+    cap(0.5, -0.5, 0.014, 0.008);
+    const g = new THREE.SphereGeometry(1, 40, 24, Math.PI * 0.58, Math.PI * 1.84, Math.PI * 0.3, Math.PI * 0.42);
+    g.scale(0.132, 0.12, 0.128);
+    g.translate(0, 1.79, -0.008);
+    add(g);
+    fringe(1);
   } else {
-    cap(0.012, 1.77, 0.72);
+    cap(0.5, -0.55, 0.013, 0.008);
+    fringe(style === 'ponytail' ? -1 : 1);
   }
-  const prims = P.slice();
-  // extra volumes are unioned after the cap has been cut
-  const extra = [];
-  const ex = (p, k = 0.025) => extra.push({ p, k, op: 'add' });
   if (style === 'bun') {
-    ex(sphere([0, 1.928, -0.05], 0.068), 0.03);
-    ex(ellipsoid([0.035, 1.872, 0.088], [0.07, 0.028, 0.032]), 0.02); // side-swept fringe
+    ell([0, 1.93, -0.05], [0.068, 0.064, 0.068], [0, 0, 0], 32);
+    const t = new THREE.TorusGeometry(0.05, 0.012, 10, 28);
+    t.rotateX(Math.PI / 2 - 0.5);
+    t.translate(0, 1.895, -0.035);
+    add(t);
   }
   if (style === 'ponytail') {
-    ex(sphere([0, 1.85, -0.118], 0.032), 0.02);
-    ex(cone([0, 1.85, -0.13], [0, 1.6, -0.17], 0.048, 0.016), 0.02);
-    ex(ellipsoid([-0.03, 1.87, 0.09], [0.07, 0.028, 0.03]), 0.02);
+    ell([0, 1.85, -0.118], [0.032, 0.032, 0.032]);
+    tube([0, 1.85, -0.13], [0, 1.62, -0.17], 0.045, 0.02);
   }
   if (style === 'long') {
-    ex(cone([0, 1.82, -0.06], [0, 1.47, -0.085], 0.105, 0.08, 0.5), 0.05);
-    for (const s of [1, -1]) ex(cone([s * 0.095, 1.8, 0.02], [s * 0.11, 1.55, 0.0], 0.03, 0.022), 0.03);
-    ex(ellipsoid([0.0, 1.875, 0.09], [0.08, 0.025, 0.03]), 0.02);
+    ell([0, 1.66, -0.08], [0.12, 0.2, 0.06], [0.08, 0, 0], 36);
+    for (const s of [1, -1]) tube([s * 0.095, 1.8, 0.02], [s * 0.11, 1.57, 0.0], 0.03, 0.022);
   }
   if (style === 'braids') {
-    for (const s of [1, -1]) for (let i = 0; i < 6; i++) ex(sphere([s * (0.08 + i * 0.005), 1.74 - i * 0.05, -0.085 + i * 0.006], 0.028 - i * 0.002), 0.012);
-  }
-  if (style === 'bob') {
-    ex(ellipsoid([0, 1.765, -0.02], [0.128, 0.105, 0.122]), 0.02);
+    for (const s of [1, -1]) for (let i = 0; i < 6; i++) ell([s * (0.08 + i * 0.005), 1.74 - i * 0.05, -0.085 + i * 0.006], [0.028 - i * 0.002, 0.03 - i * 0.002, 0.028 - i * 0.002], [0, 0, 0], 16);
   }
   if (style === 'spiky') {
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const c = [Math.cos(a) * 0.05, 1.9, -0.01 + Math.sin(a) * 0.05];
-      ex(cone(c, [c[0] * 1.9, 1.965, c[2] * 1.9 - 0.02], 0.03, 0.006), 0.015);
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2;
+      const c = [Math.cos(a) * 0.05, 1.895, -0.012 + Math.sin(a) * 0.05];
+      const g = new THREE.ConeGeometry(0.03, 0.08, 10);
+      g.translate(0, 0.04, 0);
+      g.rotateX(-0.35 + Math.sin(a) * 0.5);
+      g.rotateZ(-Math.cos(a) * 0.6);
+      g.translate(c[0], c[1], c[2]);
+      add(g);
     }
   }
-  if (style === 'topknot') ex(sphere([0, 1.94, -0.02], 0.04), 0.02);
-  if (style === 'short' || style === 'spiky') ex(ellipsoid([0.02, 1.88, 0.085], [0.07, 0.022, 0.03]), 0.015);
-  const F = buildField(prims, [-0.2, 1.55, -0.24, 0.2, 2.05, 0.2], 0.0065);
-  // union the extras into the cut cap field
-  const all = buildField(extra.length ? extra : [{ p: sphere([0, -5, 0], 0.01) }], [-0.2, 1.4, -0.24, 0.2, 2.05, 0.2], 0.0065);
-  // merge: both fields share x/z grid; F starts at y=1.55, all at y=1.4
-  const off = Math.round((1.55 - 1.4) / 0.0065);
-  for (let k = 0; k < all.nz; k++)
-    for (let j = 0; j < all.ny; j++)
-      for (let i = 0; i < all.nx; i++) {
-        const jj = j - off;
-        if (jj < 0 || jj >= F.ny) continue;
-        const qa = i + j * all.nx + k * all.nx * all.ny;
-        const qf = i + jj * F.nx + k * F.nx * F.ny;
-        const a = F.f[qf];
-        const b = all.f[qa];
-        const kk = 0.02;
-        const h = Math.max(kk - Math.abs(a - b), 0) / kk;
-        all.f[qa] = Math.min(a, b) - h * h * kk * 0.25;
-      }
-  const { positions, index } = polygonize(all);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setIndex(new THREE.BufferAttribute(index, 1));
-  geo.computeVertexNormals();
-  hairCache.set(style, geo);
-  return geo;
+  if (style === 'topknot') ell([0, 1.94, -0.02], [0.04, 0.045, 0.04]);
+  const merged = mergeGeometries(parts, false);
+  parts.forEach((g) => g.dispose());
+  hairCache.set(style, merged);
+  return merged;
 }

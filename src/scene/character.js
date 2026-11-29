@@ -137,7 +137,11 @@ export class Character {
     this.mats.push(bodyMat);
     const { bones, list, skeleton } = makeSkeleton(B.J);
     this.bones = bones;
-    const mesh = new THREE.SkinnedMesh(geo, bodyMat);
+    const clothMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: shiny ? 0.3 : 0.5, metalness: shiny ? 0.25 : 0, side: THREE.DoubleSide });
+    addRim(clothMat, shiny ? 0.45 : 0.18);
+    this.mats.push(clothMat);
+    for (const gr of src.groups) geo.addGroup(gr.start, gr.count, gr.materialIndex);
+    const mesh = new THREE.SkinnedMesh(geo, [bodyMat, clothMat]);
     mesh.castShadow = this.shadows;
     mesh.frustumCulled = false;
     mesh.add(bones.root);
@@ -338,7 +342,7 @@ export class Character {
   }
 
   applyShape() {
-    const f = Math.max(0, Math.min(1.15, this.f));
+    const f = Math.max(0, Math.min(1.4, this.f));
     const t = this.t;
     const mi = this.mesh.morphTargetInfluences;
     mi[0] = f;
@@ -346,12 +350,13 @@ export class Character {
     const R = this.rest;
     const b = this.bones;
     // limbs move apart as the body fills out
-    b.upperArmL.position.x = R.upperArmL.x + 0.11 * f;
-    b.upperArmR.position.x = R.upperArmR.x - 0.11 * f;
-    b.upperArmL.position.z = b.upperArmR.position.z = R.upperArmL.z - 0.02 * f;
-    b.thighL.position.x = R.thighL.x + 0.085 * f;
-    b.thighR.position.x = R.thighR.x - 0.085 * f;
-    b.neck.position.y = R.neck.y - 0.02 * f;
+    b.upperArmL.position.x = R.upperArmL.x + 0.2 * f;
+    b.upperArmR.position.x = R.upperArmR.x - 0.2 * f;
+    b.upperArmL.position.z = b.upperArmR.position.z = R.upperArmL.z - 0.03 * f;
+    b.upperArmL.position.y = b.upperArmR.position.y = R.upperArmL.y - 0.02 * f;
+    b.thighL.position.x = R.thighL.x + 0.13 * f;
+    b.thighR.position.x = R.thighR.x - 0.13 * f;
+    b.neck.position.y = R.neck.y - 0.015 * f;
     if (this.cape) this.cape.position.z = -0.1 - 0.2 * f;
   }
 
@@ -415,7 +420,7 @@ export class Character {
         this.leg('L', -s * amp, 0.2 + Math.max(0, c) * kneeA, 0.02 + 0.05 * f, Math.max(0, -s) * 0.35);
         this.leg('R', s * amp, 0.2 + Math.max(0, -c) * kneeA, 0.02 + 0.05 * f, Math.max(0, s) * 0.35);
       }
-      const out = 0.12 + 0.55 * f;
+      const out = 0.1 + 0.68 * f;
       if (m === 'smash') {
         this.arm('L', 0.55, out + 0.3, -0.7);
         this.arm('R', 0.55, out + 0.3, -0.7);
@@ -448,7 +453,7 @@ export class Character {
       const br = Math.sin(this.time * 2.2);
       this.leg('L', 0, 0.03, 0.03 + 0.06 * f);
       this.leg('R', 0, 0.03, 0.03 + 0.06 * f);
-      const out = 0.12 + 0.5 * f;
+      const out = 0.1 + 0.62 * f;
       this.arm('L', 0.05, out + br * 0.03, -0.2);
       const w = (this.time % 6) / 6;
       if (m === 'wave' || w < 0.28) {
@@ -478,8 +483,8 @@ export class Character {
       eyesOpen = 0.4;
       if (this.cape) this.cape.rotation.x = -0.4;
     } else if (m === 'air') {
-      this.leg('L', -1.0, 1.5, 0.1);
-      this.leg('R', -0.7, 1.1, 0.1);
+      this.leg('L', -0.75, 1.3, 0.12);
+      this.leg('R', -0.5, 1.0, 0.12);
       this.arm('L', -0.3, 2.3 + Math.sin(this.time * 18) * 0.3, -0.4);
       this.arm('R', -0.3, 2.3 + Math.sin(this.time * 18) * 0.3, -0.4);
       mouthO = true;
