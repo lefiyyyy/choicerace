@@ -1,0 +1,297 @@
+// Procedural low-poly models built from primitives, merged into single
+// vertex-coloured geometries so each item type is one instanced draw call.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+const _m = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _e = new THREE.Euler();
+const _s = new THREE.Vector3();
+const _p = new THREE.Vector3();
+
+function part(geo, color, { p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1] } = {}) {
+  let g = geo.index ? geo.toNonIndexed() : geo.clone();
+  g.deleteAttribute('uv');
+  _e.set(r[0], r[1], r[2]);
+  _q.setFromEuler(_e);
+  _s.set(s[0], s[1], s[2]);
+  _p.set(p[0], p[1], p[2]);
+  _m.compose(_p, _q, _s);
+  g.applyMatrix4(_m);
+  const c = new THREE.Color(color);
+  const n = g.attributes.position.count;
+  const arr = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    arr[i * 3] = c.r;
+    arr[i * 3 + 1] = c.g;
+    arr[i * 3 + 2] = c.b;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  return g;
+}
+
+function build(parts) {
+  const g = mergeGeometries(parts, false);
+  g.computeBoundingSphere();
+  return g;
+}
+
+// seeded jitter so models are identical every run
+let seed = 7;
+const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+
+const sph = (r, ws = 16, hs = 12) => new THREE.SphereGeometry(r, ws, hs);
+const cyl = (rt, rb, h, seg = 20) => new THREE.CylinderGeometry(rt, rb, h, seg);
+
+export const MODELS = {};
+
+export function buildModels() {
+  seed = 7;
+  // --- BURGER ---
+  {
+    const p = [];
+    p.push(part(cyl(0.42, 0.38, 0.16, 24), '#e99a45', { p: [0, 0.08, 0] }));
+    p.push(part(cyl(0.47, 0.47, 0.05, 10), '#62cf45', { p: [0, 0.18, 0], r: [0, 0.3, 0] }));
+    p.push(part(cyl(0.45, 0.45, 0.13, 24), '#6a3418', { p: [0, 0.26, 0] }));
+    p.push(part(new THREE.BoxGeometry(0.72, 0.035, 0.72), '#ffcd2b', { p: [0, 0.34, 0], r: [0, Math.PI / 4, 0] }));
+    p.push(part(cyl(0.42, 0.42, 0.05, 20), '#ff4b3a', { p: [0, 0.38, 0] }));
+    const top = new THREE.SphereGeometry(0.45, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+    p.push(part(top, '#f3a64c', { p: [0, 0.4, 0], s: [1, 0.72, 1] }));
+    for (let i = 0; i < 9; i++) {
+      const a = rnd() * Math.PI * 2;
+      const rr = 0.12 + rnd() * 0.22;
+      const y = 0.4 + Math.sqrt(Math.max(0, 0.45 * 0.45 - rr * rr)) * 0.72;
+      p.push(part(sph(0.028, 6, 4), '#fff4d8', { p: [Math.cos(a) * rr, y, Math.sin(a) * rr], s: [1, 0.6, 1.6], r: [0, a, 0] }));
+    }
+    MODELS.burger = build(p);
+  }
+  // --- DONUT --- (stands up like a wheel, icing facing camera side)
+  {
+    const p = [];
+    p.push(part(new THREE.TorusGeometry(0.27, 0.14, 12, 28), '#e7a65a', {}));
+    p.push(part(new THREE.TorusGeometry(0.27, 0.142, 12, 28), '#ff7ac0', { p: [0, 0, 0.045], s: [1.02, 1.02, 0.62] }));
+    const cols = ['#ffffff', '#ffe14d', '#59d8ff', '#7cf07c', '#b07cff'];
+    for (let i = 0; i < 16; i++) {
+      const a = rnd() * Math.PI * 2;
+      const rr = 0.2 + rnd() * 0.15;
+      p.push(part(new THREE.BoxGeometry(0.06, 0.016, 0.016), cols[i % cols.length], { p: [Math.cos(a) * rr, Math.sin(a) * rr, 0.135], r: [0, 0, rnd() * 3] }));
+    }
+    MODELS.donut = build(p);
+  }
+  // --- PIZZA SLICE ---
+  {
+    const p = [];
+    p.push(part(cyl(0.5, 0.5, 0.07, 3), '#ffd257', { p: [0, 0, 0], s: [0.62, 1, 1], r: [0, Math.PI / 2, 0] }));
+    p.push(part(new THREE.CapsuleGeometry(0.07, 0.48, 4, 8), '#d6863a', { p: [-0.25, 0.02, 0], r: [Math.PI / 2, 0, 0] }));
+    p.push(part(cyl(0.07, 0.07, 0.02, 14), '#e2343a', { p: [0, 0.045, 0.06] }));
+    p.push(part(cyl(0.06, 0.06, 0.02, 14), '#e2343a', { p: [-0.12, 0.045, -0.12] }));
+    p.push(part(cyl(0.055, 0.055, 0.02, 14), '#e2343a', { p: [0.12, 0.045, -0.02] }));
+    p.push(part(cyl(0.05, 0.05, 0.02, 14), '#e2343a', { p: [-0.1, 0.045, 0.16] }));
+    p.push(part(sph(0.03, 6, 4), '#4fbf45', { p: [0.05, 0.05, -0.1] }));
+    p.push(part(sph(0.03, 6, 4), '#4fbf45', { p: [-0.05, 0.05, 0.12] }));
+    MODELS.pizza = build(p);
+  }
+  // --- FRIES ---
+  {
+    const p = [];
+    for (let i = 0; i < 9; i++) {
+      const x = (rnd() - 0.5) * 0.26;
+      const z = (rnd() - 0.5) * 0.14;
+      p.push(part(new THREE.BoxGeometry(0.055, 0.42, 0.055), '#ffd84a', { p: [x, 0.36 + rnd() * 0.08, z], r: [(rnd() - 0.5) * 0.4, 0, (rnd() - 0.5) * 0.5] }));
+    }
+    p.push(part(cyl(0.24, 0.17, 0.38, 4), '#ff3b48', { p: [0, 0.19, 0], r: [0, Math.PI / 4, 0] }));
+    p.push(part(new THREE.BoxGeometry(0.16, 0.12, 0.02), '#ffd23f', { p: [0, 0.2, 0.152] }));
+    MODELS.fries = build(p);
+  }
+  // --- BROCCOLI ---
+  {
+    const p = [];
+    p.push(part(cyl(0.08, 0.12, 0.38, 10), '#a6e86e', { p: [0, 0.19, 0] }));
+    p.push(part(cyl(0.04, 0.05, 0.2, 8), '#a6e86e', { p: [0.1, 0.36, 0], r: [0, 0, -0.6] }));
+    p.push(part(cyl(0.04, 0.05, 0.2, 8), '#a6e86e', { p: [-0.1, 0.36, 0], r: [0, 0, 0.6] }));
+    const blobs = [[0, 0.55, 0, 0.22], [0.17, 0.47, 0.05, 0.17], [-0.17, 0.47, 0.05, 0.17], [0.08, 0.5, -0.13, 0.16], [-0.09, 0.49, -0.12, 0.16], [0, 0.45, 0.16, 0.15]];
+    blobs.forEach(([x, y, z, r], i) => p.push(part(sph(r, 12, 9), i % 2 ? '#2f9e4a' : '#38b453', { p: [x, y, z] })));
+    MODELS.broccoli = build(p);
+  }
+  // --- APPLE ---
+  {
+    const p = [];
+    p.push(part(sph(0.3, 20, 14), '#ff3d5a', { p: [0, 0.3, 0], s: [1, 0.92, 1] }));
+    p.push(part(sph(0.07, 8, 6), '#ff9aa8', { p: [0.12, 0.42, 0.2], s: [1, 0.6, 0.4] }));
+    p.push(part(cyl(0.02, 0.025, 0.14, 6), '#6b3a1e', { p: [0, 0.6, 0], r: [0, 0, 0.2] }));
+    p.push(part(sph(0.08, 8, 6), '#4fd05a', { p: [0.08, 0.62, 0], s: [1.3, 0.35, 0.7], r: [0, 0, 0.4] }));
+    MODELS.apple = build(p);
+  }
+  // --- CARROT --- (leaning, so it never reads as an ice-cream cone)
+  {
+    const p = [];
+    p.push(part(new THREE.ConeGeometry(0.13, 0.7, 12), '#ff7a12', { p: [0.05, 0.36, 0], r: [Math.PI, 0, 0.75] }));
+    for (let i = 0; i < 3; i++) p.push(part(new THREE.TorusGeometry(0.1 - i * 0.025, 0.012, 4, 12), '#e0600a', { p: [0.08 - i * 0.12, 0.4 + i * 0.12 - 0.12, 0], r: [Math.PI / 2, 0.75, 0] }));
+    for (let i = 0; i < 4; i++) p.push(part(new THREE.ConeGeometry(0.04, 0.34, 6), i % 2 ? '#3db54a' : '#55d062', { p: [-0.2 - i * 0.02, 0.66 + (i % 2) * 0.03, (i - 1.5) * 0.04], r: [(i - 1.5) * 0.3, 0, 0.75 + (i - 1.5) * 0.25] }));
+    MODELS.carrot = build(p);
+  }
+  // --- WATERMELON SLICE ---
+  {
+    const p = [];
+    p.push(part(new THREE.CylinderGeometry(0.42, 0.42, 0.12, 16, 1, false, 0, Math.PI), '#ff4f6a', { r: [0, Math.PI / 2, Math.PI / 2], p: [0, 0.05, 0] }));
+    p.push(part(new THREE.CylinderGeometry(0.47, 0.47, 0.1, 16, 1, false, 0, Math.PI), '#3fbf55', { r: [0, Math.PI / 2, Math.PI / 2], p: [0, 0.04, -0.012] }));
+    for (let i = 0; i < 5; i++) {
+      const a = 0.4 + i * 0.55;
+      p.push(part(sph(0.025, 6, 4), '#2a1740', { p: [Math.cos(a) * 0.25, 0.05 + Math.sin(a) * 0.25, 0.065], s: [0.7, 1.2, 0.5] }));
+    }
+    MODELS.melon = build(p);
+  }
+  // --- COIN ---
+  {
+    const p = [];
+    p.push(part(cyl(0.3, 0.3, 0.07, 28), '#ffb72e', { r: [Math.PI / 2, 0, 0] }));
+    p.push(part(cyl(0.23, 0.23, 0.09, 28), '#ffd84f', { r: [Math.PI / 2, 0, 0] }));
+    const star = new THREE.Shape();
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+      const r = i % 2 ? 0.06 : 0.14;
+      if (i === 0) star.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else star.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    const sg = new THREE.ExtrudeGeometry(star, { depth: 0.11, bevelEnabled: false });
+    sg.translate(0, 0, -0.055);
+    p.push(part(sg, '#fff3b0', {}));
+    MODELS.coin = build(p);
+  }
+  // --- GEM (fever / bonus) ---
+  MODELS.gem = build([part(new THREE.OctahedronGeometry(0.28, 0), '#ff5fd2', { s: [1, 1.3, 1] })]);
+
+  // --- BEACH BALL ---
+  {
+    const g = new THREE.SphereGeometry(1, 24, 16).toNonIndexed();
+    g.deleteAttribute('uv');
+    const pos = g.attributes.position;
+    const col = new Float32Array(pos.count * 3);
+    const cA = new THREE.Color('#2f8cff');
+    const cB = new THREE.Color('#ffffff');
+    const cC = new THREE.Color('#ff4b6e');
+    const cD = new THREE.Color('#ffd23f');
+    for (let i = 0; i < pos.count; i += 3) {
+      // per-face colour so stripes are crisp
+      const x = (pos.getX(i) + pos.getX(i + 1) + pos.getX(i + 2)) / 3;
+      const z = (pos.getZ(i) + pos.getZ(i + 1) + pos.getZ(i + 2)) / 3;
+      const y = (pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3;
+      const a = Math.atan2(z, x);
+      const seg = Math.floor(((a + Math.PI) / (Math.PI * 2)) * 6) % 6;
+      let c = [cA, cB, cC, cB, cD, cB][seg];
+      if (Math.abs(y) > 0.9) c = cB;
+      for (let k = 0; k < 3; k++) c.toArray(col, (i + k) * 3);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    MODELS.ball = g;
+  }
+  // --- HOVERBOARD ---
+  {
+    const p = [];
+    p.push(part(new THREE.CapsuleGeometry(0.28, 0.9, 6, 12), '#ff5fb0', { r: [0, 0, Math.PI / 2], s: [0.35, 1, 1] }));
+    p.push(part(new THREE.CapsuleGeometry(0.2, 0.7, 6, 12), '#ffffff', { p: [0, 0.07, 0], r: [0, 0, Math.PI / 2], s: [0.2, 1, 1] }));
+    p.push(part(cyl(0.16, 0.16, 0.14, 14), '#2a1740', { p: [-0.62, -0.03, 0], r: [Math.PI / 2, 0, 0] }));
+    p.push(part(cyl(0.16, 0.16, 0.14, 14), '#2a1740', { p: [0.62, -0.03, 0], r: [Math.PI / 2, 0, 0] }));
+    p.push(part(cyl(0.08, 0.08, 0.16, 10), '#18f0ff', { p: [-0.62, -0.03, 0], r: [Math.PI / 2, 0, 0] }));
+    p.push(part(cyl(0.08, 0.08, 0.16, 10), '#18f0ff', { p: [0.62, -0.03, 0], r: [Math.PI / 2, 0, 0] }));
+    MODELS.board = build(p);
+  }
+  // --- MAGNET ---
+  {
+    const p = [];
+    p.push(part(new THREE.TorusGeometry(0.28, 0.1, 10, 20, Math.PI), '#ff3b48', { r: [0, 0, Math.PI] }));
+    p.push(part(cyl(0.1, 0.1, 0.16, 12), '#e9eef7', { p: [-0.28, 0.08, 0] }));
+    p.push(part(cyl(0.1, 0.1, 0.16, 12), '#e9eef7', { p: [0.28, 0.08, 0] }));
+    MODELS.magnet = build(p);
+  }
+  // --- CAKE PILLAR (gaps) ---
+  {
+    const p = [];
+    const cols = ['#ff8fc7', '#fff1e0', '#8fd8ff', '#fff1e0', '#ffd96b'];
+    for (let i = 0; i < 5; i++) {
+      p.push(part(cyl(0.5, 0.5, 0.42, 20), cols[i], { p: [0, 0.21 + i * 0.44, 0] }));
+      p.push(part(new THREE.TorusGeometry(0.47, 0.05, 6, 20), '#ffffff', { p: [0, 0.43 + i * 0.44, 0], r: [Math.PI / 2, 0, 0] }));
+    }
+    p.push(part(sph(0.16, 10, 8), '#ff3b5c', { p: [0, 2.35, 0] }));
+    MODELS.pillar = build(p);
+  }
+  // --- HAMMER head (squeaky party mallet) ---
+  {
+    const p = [];
+    p.push(part(cyl(0.55, 0.55, 1.3, 20), '#ff4b6e', { r: [0, 0, Math.PI / 2] }));
+    p.push(part(cyl(0.58, 0.58, 0.16, 20), '#ffd23f', { p: [0.62, 0, 0], r: [0, 0, Math.PI / 2] }));
+    p.push(part(cyl(0.58, 0.58, 0.16, 20), '#ffd23f', { p: [-0.62, 0, 0], r: [0, 0, Math.PI / 2] }));
+    MODELS.hammerHead = build(p);
+  }
+  // --- PALM TREE + ISLAND ---
+  {
+    const p = [];
+    p.push(part(new THREE.SphereGeometry(4, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), '#ffe1a1', { s: [1.3, 0.35, 1] }));
+    for (let i = 0; i < 6; i++) p.push(part(cyl(0.22 - i * 0.02, 0.26 - i * 0.02, 0.9, 8), i % 2 ? '#a5683a' : '#8c5530', { p: [Math.sin(i * 0.25) * 0.3, 1.6 + i * 0.85, 0], r: [0, 0, -i * 0.06] }));
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      p.push(part(new THREE.ConeGeometry(0.5, 3.2, 4), i % 2 ? '#38c15a' : '#2ea84d', { p: [0.8 + Math.cos(a) * 1.2, 6.2, Math.sin(a) * 1.2], r: [Math.sin(a) * 1.25, 0, -Math.cos(a) * 1.25], s: [1, 1, 0.25] }));
+    }
+    p.push(part(sph(0.35, 8, 6), '#6b3a1e', { p: [0.9, 6.0, 0.25] }));
+    p.push(part(sph(0.35, 8, 6), '#6b3a1e', { p: [0.6, 6.0, -0.3] }));
+    MODELS.island = build(p);
+  }
+  // --- BUOY ---
+  {
+    const p = [];
+    p.push(part(cyl(0.9, 1.1, 1.2, 14), '#ff4b6e', { p: [0, 0.4, 0] }));
+    p.push(part(cyl(0.95, 0.95, 0.35, 14), '#ffffff', { p: [0, 0.6, 0] }));
+    p.push(part(cyl(0.12, 0.12, 2.4, 6), '#ffffff', { p: [0, 2.0, 0] }));
+    p.push(part(sph(0.35, 10, 8), '#ffd23f', { p: [0, 3.3, 0] }));
+    MODELS.buoy = build(p);
+  }
+  // --- ICEBERG ---
+  MODELS.iceberg = build([
+    part(new THREE.IcosahedronGeometry(3, 0), '#f2fbff', { s: [1.4, 1.1, 1] }),
+    part(new THREE.IcosahedronGeometry(2, 0), '#cfeeff', { p: [2.5, -0.5, 1], s: [1, 1.3, 1] }),
+    part(new THREE.ConeGeometry(1.2, 3, 5), '#ffffff', { p: [-1, 2.8, 0] }),
+  ]);
+  // --- NEON PILLAR ---
+  MODELS.neon = build([
+    part(cyl(0.5, 0.7, 10, 6), '#241a5a', { p: [0, 5, 0] }),
+    part(new THREE.TorusGeometry(1.1, 0.12, 6, 20), '#ff4fd8', { p: [0, 7, 0], r: [Math.PI / 2, 0, 0] }),
+    part(new THREE.TorusGeometry(0.9, 0.12, 6, 20), '#18f0ff', { p: [0, 4.5, 0], r: [Math.PI / 2, 0, 0] }),
+    part(new THREE.OctahedronGeometry(0.9, 0), '#ffe14d', { p: [0, 11, 0] }),
+  ]);
+  // --- PLANET ---
+  MODELS.planet = build([part(sph(4, 20, 14), '#ff9fd6', {}), part(new THREE.TorusGeometry(6, 0.5, 4, 40), '#ffd36b', { r: [1.2, 0.3, 0], s: [1, 1, 0.2] }), part(sph(1.2, 10, 8), '#ffb3e0', { p: [2, 2.6, 2.3] })]);
+  // --- CLOUD ---
+  {
+    const p = [];
+    const blobs = [[0, 0, 0, 2.2], [2.2, -0.3, 0.3, 1.7], [-2.2, -0.4, 0.2, 1.6], [1, 1.1, -0.2, 1.5], [-1, 0.9, 0.4, 1.4], [3.6, -0.6, 0, 1.0], [-3.6, -0.7, 0, 0.95]];
+    blobs.forEach(([x, y, z, r]) => p.push(part(sph(r, 12, 9), '#ffffff', { p: [x, y, z], s: [1, 0.8, 0.8] })));
+    MODELS.cloud = build(p);
+  }
+  // --- CONFETTI piece & crumb (particles) ---
+  MODELS.cube = new THREE.BoxGeometry(1, 1, 1);
+  MODELS.puff = new THREE.IcosahedronGeometry(1, 1);
+  MODELS.star = (() => {
+    const s = new THREE.Shape();
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+      const r = i % 2 ? 0.45 : 1;
+      if (i === 0) s.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else s.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    return new THREE.ExtrudeGeometry(s, { depth: 0.3, bevelEnabled: false });
+  })();
+  return MODELS;
+}
+
+export const JUNK = ['burger', 'donut', 'pizza', 'fries'];
+export const VEG = ['broccoli', 'apple', 'carrot', 'melon'];
+export const FOOD_COLORS = {
+  burger: ['#f3a64c', '#6a3418', '#62cf45', '#ffcd2b'],
+  donut: ['#ff7ac0', '#e7a65a', '#59d8ff', '#ffffff'],
+  pizza: ['#ffd257', '#e2343a', '#d6863a'],
+  fries: ['#ffd84a', '#ff3b48'],
+  broccoli: ['#38b453', '#2f9e4a', '#a6e86e'],
+  apple: ['#ff3d5a', '#4fd05a', '#ff9aa8'],
+  carrot: ['#ff8a1f', '#45c24f'],
+  melon: ['#ff4f6a', '#3fbf55'],
+};

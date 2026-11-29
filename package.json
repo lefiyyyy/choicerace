@@ -1,0 +1,21 @@
+{
+  "name": "belly-blitz",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Belly Blitz - a snack-choice runner for CrazyGames (HTML5, three.js)",
+  "type": "module",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "dev": "node tools/build.mjs --watch",
+    "serve": "node tools/serve.mjs"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.0",
+    "@fontsource/lilita-one": "5.1.0",
+    "@fontsource/fredoka": "5.1.0"
+  }
+}
