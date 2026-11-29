@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join, extname, normalize } from 'node:path';
 
-const root = join(new URL('..', import.meta.url).pathname, process.argv[2] || 'dist');
+const root = join(new URL('..', import.meta.url).pathname, process.argv[2] || 'dist/game');
 const port = Number(process.env.PORT || 8080);
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json', '.svg': 'image/svg+xml' };
 

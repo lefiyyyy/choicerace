@@ -13,7 +13,7 @@ Eat junk food to grow huge, eat veggies to slim down, and pick the right gates. 
 
 ## What's in the game
 
-- **A sculpted 3D runner whose body really changes.** Each runner is one seamless, smooth, skinned mesh with realistic proportions (girl in a strap dress with a bun and heels, casual girls, boys). It is sculpted in code from signed-distance shapes and polygonised with marching cubes. Weight drives morph targets (belly, hips, butt, thighs, arms, chin, cheeks), so the runner smoothly goes from skinny "TWIG" to round "ABSOLUTE UNIT", with springy inflate, belly jiggle and a heavier waddle. 18-bone skeleton with run, smash, stuck-in-a-door, sumo push, jump, hoverboard, stumble and dance animations.
+- **A sculpted 3D runner whose body really changes.** Each runner is one seamless, smooth, skinned mesh with realistic proportions (girl in a strap dress with a bun and heels, casual girls, boys). It is built in code from lofted torso rings, limb tubes and clothing shells (strap dress, shirt, shorts). Weight drives morph targets (belly, hips, butt, thighs, arms, chin, cheeks), so the runner smoothly goes from skinny "TWIG" to round "ABSOLUTE UNIT", with springy inflate, belly jiggle and a heavier waddle. 18-bone skeleton with run, smash, stuck-in-a-door, sumo push, jump, hoverboard, stumble and dance animations.
 - **Tracks that move:** every level has hills, dips and left/right bends and S-wiggles (flat and straight at the start pad and the finish), plus more choice gates, gate gauntlets (two gates in a row) and tutorial gates on level 1.
 - **Every level wants a different size:** smash walls (GET BIG), squeeze through jelly doors (GET SLIM), hit an exact number on the scale, or outweigh the sumo boss every 5th level.
 - **Main menu** with a big PLAY button (one click to play), a road map of the next levels (boss, level chest, new world), and a **NONSTOP** switch (on by default) that chains straight into the next level after a 5-second countdown.
@@ -65,14 +65,16 @@ Sources: <https://docs.crazygames.com/requirements/intro/>, [quality](https://do
 
 ## Submission kit
 
-`marketing/` contains:
-- `cover-landscape-1920x1080.png`, `cover-portrait-800x1200.png`, `cover-square-800x800.png`
-- `preview-landscape-1920x1080.mp4`, `preview-portrait-1080x1620.mp4` (2:3): 18 s, no sound, each opening on the static cover.
+Everything needed for the upload is committed in `dist/`:
+- `dist/belly-blitz-crazygames.zip`: **upload this** (index.html at the zip root).
+- `dist/game/`: the same build unzipped.
+- `dist/covers/`: `cover-landscape-1920x1080.png`, `cover-portrait-800x1200.png`, `cover-square-800x800.png`
+- `dist/videos/`: `preview-landscape-1920x1080.mp4`, `preview-portrait-1080x1620.mp4` (2:3): 18 s, no sound, each opening on the static cover.
+- `dist/SUBMISSION.md`: ready-to-paste form texts (Category, Tags, Description, Controls).
 
-Suggested portal text:
+Portal settings:
 
-- **Description:** *Eat, choose, SMASH! In Belly Blitz every level asks for a different body. Gobble burgers to grow into an absolute unit and crash through walls, munch veggies to slip through tiny doors, or hit the exact weight on the giant scale. Pick the right gates, collect keys for the Key Room, open chests, and push sumo bosses into the sea. Unlock runners, hats and outfit colors, and explore five tasty worlds.*
-- **Controls:** *Mouse / touch: hold and drag to steer. Keyboard: Left/Right arrows or A/D to steer, Space to start and to mash in boss fights, P to pause.*
+- **Category:** Casual. **Tags:** Running, 3D, Hypercasual, Food, Funny (full description and controls text in `dist/SUBMISSION.md`).
 - **Orientation:** landscape and portrait both supported.
 - **Progress Save:** ON (uses the Data module).
 
@@ -80,9 +82,9 @@ Suggested portal text:
 
 ```bash
 npm install
-npm run build      # -> dist/
-npm run serve      # http://localhost:8080 (SDK runs in "local" mode on localhost)
-npm run package    # -> belly-blitz-crazygames.zip (upload this)
+npm run build      # -> dist/game/
+npm run serve      # serves dist/game on http://localhost:8080 (SDK runs in "local" mode on localhost)
+npm run package    # -> dist/belly-blitz-crazygames.zip (upload this)
 ```
 
 Handy query flags on localhost: `?muteAudio=true` (tests the SDK mute setting), `?cover=landscape|portrait|square` (marketing hero shot).
@@ -98,8 +100,9 @@ src/config.js      skins, worlds, upgrades, daily rewards, wheel, missions, feat
 src/level.js       deterministic level generator + goals
 src/game.js        runtime: player, pickups, gates, obstacles, power-ups, fever, finishes, boss, camera
 src/ui.js          HUD, home, results, wardrobe, upgrades, daily, wheel, missions, gifts, settings
-src/scene/*        sculpt.js (SDF + marching cubes), body.js (skinned body, hair, morphs), character, models, world, level meshes, particles
+src/scene/*        body.js (parametric skinned body, hair, morphs), character, models, world, level meshes, particles
 src/cover.js       marketing capture mode
+dist/              committed upload kit: game/, zip, covers/, videos/, SUBMISSION.md
 ```
 
 ## Credits
