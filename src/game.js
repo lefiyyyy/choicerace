@@ -11,12 +11,14 @@ import { World } from './scene/world.js';
 import { LevelView, FINISH_WALLS, finishLength } from './scene/levelview.js';
 import { FX } from './scene/fx.js';
 import { toon } from './scene/materials.js';
+import { Post } from './scene/post.js';
 import { Audio } from './audio.js';
 import { SDK } from './sdk.js';
 import { Save } from './save.js';
-import { toWorld, yawAt, heightAt } from './track.js';
+import { toWorld, yawAt, heightAt, pathAt } from './track.js';
 
 const HALF = CONFIG.TRACK_W / 2;
+const _fp = new THREE.Vector3();
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const BOSS_SKIN = { id: 'boss', name: 'Big Bruno', gender: 'boy', skin: '#e9b48f', hair: '#141018', hairStyle: 'topknot', top: '#e9b48f', bottom: '#2a1740', dress: false, shoes: '#e9b48f', acc: ['mawashi', 'headband'], accColor: '#ff3355' };
@@ -40,9 +42,12 @@ export class Game {
   init() {
     const q = Save.data.settings.quality;
     this.quality = this.qualityFor(q);
-    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: this.quality.aa, powerPreference: 'high-performance', alpha: false });
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: this.quality.aa && !this.quality.post, powerPreference: 'high-performance', alpha: false });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    this.post = new Post(this.renderer, { samples: this.quality.aa ? 4 : 0 });
+    this.post.enabled = this.quality.post;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setPixelRatio(this.quality.dpr);
@@ -52,10 +57,11 @@ export class Game {
     this.camLook = new THREE.Vector3(0, 1.2, 0);
     this.camPos = new THREE.Vector3(0, 3, 7);
     buildModels();
-    this.world = new World(this.scene, this.quality);
+    this.world = new World(this.scene, this.quality, this.renderer);
     this.fx = new FX(this.scene);
     this.player = new Character(this.skinDef(Save.data.skin), { shadows: this.quality.shadows });
     this.scene.add(this.player.root);
+    this.player.onStep = (f) => this.onStep(f);
     // hoverboard under feet
     this.boardMesh = new THREE.Mesh(MODELS.board, toon('#ffffff', { vertexColors: true, rim: 0.4 }));
     this.boardMesh.visible = false;
@@ -80,9 +86,9 @@ export class Game {
 
   qualityFor(q) {
     const dpr = window.devicePixelRatio || 1;
-    if (q === 'low') return { name: 'low', dpr: 1, aa: false, shadows: false, shadowSize: 512 };
-    if (q === 'high') return { name: 'high', dpr: Math.min(dpr, 2), aa: true, shadows: true, shadowSize: 2048 };
-    return { name: 'auto', dpr: Math.min(dpr, 1.5), aa: true, shadows: true, shadowSize: 1024 };
+    if (q === 'low') return { name: 'low', dpr: 1, aa: false, shadows: false, shadowSize: 512, post: false };
+    if (q === 'high') return { name: 'high', dpr: Math.min(dpr, 2), aa: true, shadows: true, shadowSize: 2048, post: true };
+    return { name: 'auto', dpr: Math.min(dpr, 1.5), aa: true, shadows: true, shadowSize: 1024, post: true };
   }
 
   setQuality(q) {
@@ -90,6 +96,7 @@ export class Game {
     Save.save();
     this.quality = this.qualityFor(q);
     this.renderer.setPixelRatio(this.quality.dpr);
+    this.post.enabled = this.quality.post;
     this.applyShadows(this.quality.shadows);
     this.resize();
   }
@@ -121,6 +128,7 @@ export class Game {
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.renderer.setSize(w, h, false);
+    this.post.setSize(w, h, this.renderer.getPixelRatio());
     this.camera.aspect = w / h;
     // keep the track readable in portrait: widen vertical FOV so ~horizontal FOV stays similar
     const baseV = 58;
@@ -185,7 +193,11 @@ export class Game {
       this.boss = null;
     }
     this.spec = generateLevel(level);
+    this.player.setExpr('smile', 0);
     this.world.setTheme(this.spec.theme);
+    const path = this.spec.path;
+    this.world.pathX = (z) => pathAt(path, -z).x;
+    this.world.onSplash = (p) => this.fx.splash(p, 12);
     this.view = new LevelView(this.scene, this.spec, this.quality);
     const up = Save.data.upgrades;
     this.P = {
@@ -347,6 +359,7 @@ export class Game {
     Audio.play('bonk');
     Audio.vibrate(80);
     this.shake = 0.5;
+    this.pulse('#ff5a7a', 0.4);
     const lost = Math.min(P.coins, 5);
     P.coins -= lost;
     if (lost > 0) {
@@ -366,7 +379,7 @@ export class Game {
     dt = Math.min(dt, 1 / 20);
     if (this.coverMode) {
       this.coverMode.update(dt);
-      this.renderer.render(this.scene, this.camera);
+      this.renderFrame();
       return;
     }
     if (this.state === 'run' && !this.paused && this.quality.name === 'auto') this.autoQuality(dt);
@@ -383,7 +396,30 @@ export class Game {
       for (let i = 0; i < steps; i++) this.update(sdt);
       this.updateVisual(gdt, dt);
     }
-    this.renderer.render(this.scene, this.camera);
+    this.renderFrame();
+  }
+
+  renderFrame() {
+    this.post.render(this.scene, this.camera);
+  }
+
+  // heavy runners kick up dust and shake the camera a little on every footfall
+  onStep(f) {
+    const P = this.P;
+    if (!P || this.state !== 'run' || P.board > 0 || P.y > 0.05 || f < 0.5) return;
+    const r = this.player.root.position;
+    _fp.set(r.x, r.y + 0.08, r.z + 0.2);
+    this.fx.puff(_fp, f > 1 ? 4 : 2, '#ffffff', 0.16 + 0.2 * f, 0.5);
+    if (f > 1) this.shake = Math.max(this.shake, 0.1 + (f - 1) * 0.15);
+  }
+
+  // short full-screen colour pulse (tint toward colour; white also flashes)
+  pulse(color, strength = 0.35) {
+    this.pulseC = this.pulseC || new THREE.Color();
+    this.pulseC.set(color);
+    this.pulseT = 1;
+    this.pulseW = color === '#ffffff' || color === '#fff4d6' ? strength * 0.5 : 0;
+    this.pulseK = strength;
   }
 
   autoQuality(dt) {
@@ -397,6 +433,8 @@ export class Game {
         this.quality.dpr = 1;
         this.renderer.setPixelRatio(1);
         this.resize();
+      } else if (fps < 40 && this.post.enabled) {
+        this.post.enabled = false;
       } else if (fps < 38 && this.quality.shadows) {
         this.applyShadows(false);
         this.qualityLocked = true;
@@ -532,6 +570,7 @@ export class Game {
         Audio.vibrate(40);
         this.shake = 0.55;
         this.slowmo = 0.07;
+        this.pulse('#fff4d6', 0.25);
         this.fx.crumbs(this.tw(P.x, w.d, 1.2), ['#ffb3d1', '#ff8fc0', '#ffffff'], 18, 1.4);
         this.fx.puff(this.tw(P.x, w.d, 0.5), 8);
         this.ui.banner('SMASH!', 'smash');
@@ -691,7 +730,8 @@ export class Game {
     this.ui.float(`${delta > 0 ? '+' : ''}${Math.round(delta)}`, hp, h > 0 ? 'good' : h < 0 ? 'bad' : 'neutral');
     if (it.junk) P.junk++;
     else P.veg++;
-    this.player.eat();
+    this.player.eat(it.junk ? 'junk' : 'veg');
+    if (h < 0 && Math.random() < 0.5) this.player.setExpr('crunch', 0.4);
     this.addCombo();
     Audio.play(it.junk ? 'eatJunk' : 'eatVeg', Math.min(P.combo, 12) * 0.5);
     this.fx.crumbs(this.tw(it.x, it.d, 1.2 + it.y), FOOD_COLORS[it.k], 6, 0.8);
@@ -733,6 +773,9 @@ export class Game {
     const h = this.helps(old, P.w);
     Audio.play(h >= 0 ? 'gateGood' : 'gateBad');
     if (h > 0) Audio.vibrate(25);
+    this.player.setExpr(h >= 0 ? 'joy' : 'shock', 0.9);
+    this.pulse(h >= 0 ? '#7dffb6' : '#ff5a7a', h >= 0 ? 0.32 : 0.42);
+    this.fovKick = h >= 0 ? 7 : -3;
     panel.panel.visible = false;
     panel.lab.visible = false;
     this.fx.confetti(this.tw(panel.cx, g.d, 1.4), 26, 3, 7);
@@ -756,8 +799,11 @@ export class Game {
     this.boardMesh.visible = false;
     Audio.setFever(false);
     this.ui.setFever(false);
-    this.fx.confetti(new THREE.Vector3(0, 4.5, -this.spec.length), 70, 8, 6);
+    this.fx.confetti(this.tw(0, this.spec.length, 4.5), 90, 9, 7);
     Audio.play('gateGood');
+    this.pulse('#ffffff', 0.45);
+    this.fovKick = 9;
+    this.player.setExpr('joy', 1.2);
     this.ui.enterFinish(type);
     if (type === 'boss') {
       Audio.music('boss');
@@ -792,6 +838,8 @@ export class Game {
             Audio.vibrate(50);
             this.shake = 0.7;
             this.slowmo = 0.12;
+            this.pulse('#fff4d6', 0.3);
+            this.fovKick = 5;
             this.ui.multStamp(`x${w.mult}`);
             this.fx.crumbs(new THREE.Vector3(0, 1.5, -w.d), ['#ffffff', '#ffd23f', '#ff8fc7'], 14, 1.6);
             this.player.setMode('smash');
@@ -1045,6 +1093,8 @@ export class Game {
     else if (type === 'scale') stars = F.mult >= 5 ? 3 : F.mult >= 3 ? 2 : 1;
     else stars = F.win ? 3 : 0;
     const failed = type === 'boss' && !F.win;
+    if (failed) this.player.setExpr('sad', 60);
+    else if (stars >= 2) this.player.setExpr('joy', 60);
     const total = failed ? Math.round(P.coins * coinK) : Math.round(base * F.mult * coinK);
     const res = {
       level: this.level,
@@ -1129,7 +1179,7 @@ export class Game {
     }
     if ((P.board > 0 || P.fever > 0) && this.state === 'run' && Math.random() < 0.5) this.fx.speedLine(this.camera);
     this.updateCamera(dt, realDt);
-    this.world.update(dt, this.camera, -root.position.z, root.position.x);
+    this.world.update(dt, this.camera, root.position.z, root.position.x, root.position.y);
     this.emitHud();
   }
 
@@ -1202,10 +1252,27 @@ export class Game {
       cam.position.y += (Math.random() - 0.5) * s;
     }
     cam.lookAt(this.camLook);
-    const fovT = this.baseFov + (P.board > 0 || P.fever > 0 ? 8 : 0) + (this.state === 'run' ? (P.speedMul - 1) * 6 : 0);
+    // gentle banking into steering + along the track's bends
+    if (this.state === 'run') {
+      const bank = clamp(-(P.tx - P.x) * 0.018, -0.05, 0.05) - (this._steerV || 0) * 0.0;
+      this.camRoll = lerp(this.camRoll || 0, bank, Math.min(1, realDt * 4));
+    } else this.camRoll = lerp(this.camRoll || 0, 0, Math.min(1, realDt * 4));
+    cam.rotateZ(this.camRoll);
+    this.fovKick = lerp(this.fovKick || 0, 0, Math.min(1, realDt * 3.5));
+    const fovT = this.baseFov + (P.board > 0 || P.fever > 0 ? 8 : 0) + (this.state === 'run' ? (P.speedMul - 1) * 6 : 0) + this.fovKick;
     if (Math.abs(cam.fov - fovT) > 0.05) {
-      cam.fov = lerp(cam.fov, fovT, Math.min(1, realDt * 3));
+      cam.fov = lerp(cam.fov, fovT, Math.min(1, realDt * 6));
       cam.updateProjectionMatrix();
+    }
+    // colour pulses (gates, hits, finish)
+    if (this.pulseT > 0) {
+      this.pulseT = Math.max(0, this.pulseT - realDt * 2.4);
+      const k = this.pulseT * this.pulseT;
+      this.post.tint.setRGB(1, 1, 1).lerp(this.pulseC, k * this.pulseK);
+      this.post.flash = this.pulseW * k;
+    } else {
+      this.post.tint.setRGB(1, 1, 1);
+      this.post.flash = 0;
     }
   }
 

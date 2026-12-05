@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { MODELS, JUNK, VEG } from './models.js';
 import { toon, toonUnique, textTexture, stripeTexture, checkerTexture } from './materials.js';
+import { deckTexture, sideTexture, caneTexture, swirlTexture, beadTube, SPRINKLES, gateFieldTexture, glowTexture } from './candy.js';
 import { CONFIG, bodyWidth } from '../config.js';
 import { toWorld, yawAt, pitchAt, heightAt } from '../track.js';
 
@@ -113,83 +114,256 @@ export class LevelView {
   }
 
   // --------------------------------------------------------------------- track
+  // A floating cake bridge: biscuit-tile deck with sprinkles, layered sponge sides with
+  // icing drips, candy-cane curbs and pillars, lollipops + gumdrops on the margins,
+  // and a giant frosted donut as the finish gate.
   buildTrack(theme) {
     const len = this.total + 30;
     const start = -18;
-    const tex = this.own(stripeTexture(theme.stripeA, theme.stripeB, 2, 64));
-    const deckMat = this.own(toonUnique('#ffffff', { map: tex, rimStrength: 0 }));
-    const deck = new THREE.Mesh(this.ribbon(-HALF - 0.4, HALF + 0.4, start, start + len, 0, -0.7), deckMat);
-    deck.receiveShadow = this.quality.shadows;
+    const E = HALF + 1.0; // outer deck edge (0.6 m decorative margin outside the curbs)
+    const DEPTH = 1.5;
+    const night = !!theme.night;
+    const sh = this.quality.shadows;
+    // deck
+    const deckMat = this.own(toonUnique('#ffffff', { map: deckTexture(theme), rimStrength: 0, roughness: 0.7, lift: 0.03 }));
+    const deck = new THREE.Mesh(this.ribbon(-E, E, start, start + len, 0, null, { sides: false, vScale: 8 }), deckMat);
+    deck.receiveShadow = sh;
     this.root.add(deck);
-    const under = new THREE.Mesh(this.ribbon(-HALF + 0.2, HALF - 0.2, start, start + len, -0.69, -1.6, { step: 2 }), toon(theme.pier, { rim: 0 }));
-    this.root.add(under);
-    // rails follow the curves and hills
-    const railMat = theme.night ? new THREE.MeshBasicMaterial({ color: theme.rail }) : toon(theme.rail, { rim: 0.35 });
-    if (theme.night) this.own(railMat);
+    // cake sides
+    const sideTex = this.own(sideTexture(theme).clone());
+    sideTex.needsUpdate = true;
+    const sideMat = this.own(toonUnique('#ffffff', { map: sideTex, rimStrength: 0.15, roughness: 0.75, lift: night ? 0.25 : 0.06 }));
+    for (const sd of [-1, 1]) {
+      const pos = [];
+      const uv = [];
+      const idx = [];
+      const step = 1;
+      const n = Math.ceil(len / step) + 1;
+      const v = new THREE.Vector3();
+      for (let i = 0; i < n; i++) {
+        const d = start + (len * i) / (n - 1);
+        for (const [y, vv] of [[0.02, 1], [-DEPTH, 0]]) {
+          this.W(sd * E, d, y, v);
+          pos.push(v.x, v.y, v.z);
+          uv.push(d / 5, vv);
+        }
+      }
+      for (let i = 0; i < n - 1; i++) {
+        const a = i * 2;
+        if (sd > 0) idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+        else idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      this.root.add(new THREE.Mesh(this.own(g), sideMat));
+    }
+    // piped icing along the outer edges
+    const icingMat = night ? this.own(new THREE.MeshBasicMaterial({ color: theme.icing })) : toon(theme.icing, { rim: 0.3, roughness: 0.32, lift: 0.08 });
+    for (const sd of [-1, 1]) {
+      const pts = [];
+      for (let d = start; d <= start + len; d += 2) pts.push(this.W(sd * (E - 0.1), d, 0.02));
+      const curve = new THREE.CatmullRomCurve3(pts);
+      this.root.add(new THREE.Mesh(this.own(beadTube(curve, Math.ceil(len / 0.22), 0.15, { beads: 0.5, depth: 0.35, radial: 8 })), icingMat));
+    }
+    // candy-cane curbs follow the curves and hills
+    const railTex = this.own(caneTexture(theme.caneA, theme.caneB).clone());
+    railTex.needsUpdate = true;
+    railTex.repeat.set(len / 1.4, 1);
+    const railMat = this.own(night ? new THREE.MeshBasicMaterial({ map: railTex }) : toonUnique('#ffffff', { map: railTex, rimStrength: 0.35, roughness: 0.3, lift: 0.05 }));
     [-1, 1].forEach((sd) => {
       const pts = [];
-      for (let d = start; d <= start + len; d += 2) pts.push(this.W(sd * (HALF + 0.35), d, 0.18));
+      for (let d = start; d <= start + len; d += 2) pts.push(this.W(sd * (HALF + 0.35), d, 0.2));
       const curve = new THREE.CatmullRomCurve3(pts);
-      const r = new THREE.Mesh(this.own(new THREE.TubeGeometry(curve, Math.ceil(len / 1.5), 0.2, 10, false)), railMat);
+      const r = new THREE.Mesh(this.own(new THREE.TubeGeometry(curve, Math.ceil(len / 1.2), 0.2, 12, false)), railMat);
       r.castShadow = false;
       this.root.add(r);
     });
-    // pier pillars down to the sea (taller under hills)
+    // candy pillars down to the sea (taller under hills), with a foam ring at the waterline
     const n = Math.ceil(len / 14) * 2;
-    const pil = new THREE.InstancedMesh(this.own(new THREE.CylinderGeometry(0.45, 0.55, 1, 10)), toon(theme.pier, { rim: 0.2 }), n);
+    const pilTex = this.own(caneTexture(theme.caneA, theme.caneB).clone());
+    pilTex.needsUpdate = true;
+    pilTex.repeat.set(2, 3);
+    const pil = new THREE.InstancedMesh(this.own(new THREE.CylinderGeometry(0.5, 0.5, 1, 14, 1, true)), this.own(toonUnique('#ffffff', { map: pilTex, rimStrength: 0.2, roughness: 0.35 })), n);
+    const foam = new THREE.InstancedMesh(this.own(new THREE.RingGeometry(0.55, 1.15, 24, 1)), this.own(new THREE.MeshBasicMaterial({ color: theme.foam, transparent: true, opacity: 0.75, depthWrite: false })), n);
+    this.foam = foam;
+    this.foamData = [];
     for (let i = 0; i < n; i++) {
       const sd = i % 2 ? 1 : -1;
       const d = start + Math.floor(i / 2) * 14;
-      const top = heightAt(this.spec.path, d) - 1.5;
+      const top = heightAt(this.spec.path, d) - DEPTH + 0.05;
       const bottom = -6;
       const hgt = Math.max(0.5, top - bottom);
-      this.W(sd * (HALF - 0.6), d, 0, _v);
+      this.W(sd * (HALF - 0.2), d, 0, _v);
+      const px = _v.x;
+      const pz = _v.z;
       _v.y = bottom + hgt / 2;
       _m.compose(_v, _q.identity(), _s.set(1, hgt, 1));
       pil.setMatrixAt(i, _m);
+      this.foamData.push({ x: px, z: pz, ph: Math.random() * 6 });
     }
     this.root.add(pil);
-    // start pad
-    const pad = new THREE.Mesh(this.own(new THREE.CylinderGeometry(2.2, 2.2, 0.08, 40)), toon(theme.rail, { rim: 0 }));
-    pad.position.set(0, 0.04, 0);
-    pad.receiveShadow = this.quality.shadows;
-    this.root.add(pad);
-    const padIn = new THREE.Mesh(this.own(new THREE.CylinderGeometry(1.8, 1.8, 0.1, 40)), toon('#ffffff', { rim: 0 }));
-    padIn.position.set(0, 0.05, 0);
-    padIn.receiveShadow = this.quality.shadows;
-    this.root.add(padIn);
-
-    // finish arch
-    const L = this.spec.length;
-    const postGeo = this.own(new THREE.CylinderGeometry(0.28, 0.28, 5, 14));
-    const postMat = toon('#ffffff', { rim: 0.3 });
-    [-1, 1].forEach((s) => {
-      const p = new THREE.Mesh(postGeo, postMat);
-      p.position.set(s * (HALF + 0.3), 2.5, -L);
-      p.castShadow = this.quality.shadows;
-      this.root.add(p);
-      const ball = new THREE.Mesh(this.own(new THREE.SphereGeometry(0.45, 16, 12)), toon(theme.rail, { rim: 0.4 }));
-      ball.position.set(s * (HALF + 0.3), 5.2, -L);
-      this.root.add(ball);
+    foam.frustumCulled = false;
+    this.root.add(foam);
+    // lollipops on the margins (spin slowly), gumdrops in between
+    const lolly = [];
+    for (let d = 14, k = 0; d < this.total + 6; d += 15, k++) lolly.push({ d, sd: k % 2 ? 1 : -1, ph: Math.random() * 6 });
+    this.lollies = lolly;
+    const stickM = new THREE.InstancedMesh(this.own(new THREE.CylinderGeometry(0.06, 0.06, 1.7, 8)), toon('#ffffff', { rim: 0.2, roughness: 0.4 }), Math.max(1, lolly.length));
+    const discGeo = this.own(new THREE.CylinderGeometry(0.62, 0.62, 0.16, 32));
+    discGeo.rotateX(Math.PI / 2);
+    const swA = swirlTexture(theme.jam, '#ffffff');
+    const swB = swirlTexture(theme.caneB, '#ffffff');
+    const discMats = [swA, swB].map((t) => this.own(night ? new THREE.MeshBasicMaterial({ map: t }) : toonUnique('#ffffff', { map: t, rimStrength: 0.3, roughness: 0.22, lift: 0.06 })));
+    this.lollyDiscs = discMats.map((m) => {
+      const im = new THREE.InstancedMesh(discGeo, m, Math.max(1, Math.ceil(lolly.length / 2)));
+      im.castShadow = sh;
+      im.frustumCulled = false;
+      this.root.add(im);
+      return im;
     });
-    const chk = this.own(checkerTexture('#ffffff', '#2a1740', 8));
-    chk.repeat.set(6, 1);
-    const banner = new THREE.Mesh(this.own(new THREE.BoxGeometry(CONFIG.TRACK_W + 0.6, 1.1, 0.25)), this.own(toonUnique('#ffffff', { map: chk, rimStrength: 0 })));
-    banner.position.set(0, 4.5, -L);
-    this.root.add(banner);
+    lolly.forEach((l, i) => {
+      this.W(l.sd * (HALF + 0.7), l.d, 0.85, _v);
+      _q.setFromEuler(_e.set(0, yawAt(this.spec.path, l.d), 0));
+      _m.compose(_v, _q, _s.set(1, 1, 1));
+      stickM.setMatrixAt(i, _m);
+      this.W(l.sd * (HALF + 0.7), l.d, 1.95, _v);
+      l.pos = _v.clone();
+      l.yaw = yawAt(this.spec.path, l.d);
+      l.mesh = this.lollyDiscs[i % 2];
+      l.slot = Math.floor(i / 2);
+    });
+    stickM.castShadow = sh;
+    stickM.frustumCulled = false;
+    this.root.add(stickM);
+    this.updateLollies(0);
+    const drops = [];
+    for (let d = 4; d < this.total + 10; d += 3.75) for (const sd of [-1, 1]) drops.push({ d: d + (sd > 0 ? 1.8 : 0), sd });
+    const gum = new THREE.InstancedMesh(this.own(new THREE.SphereGeometry(0.2, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2)), toon('#ffffff', { rim: 0.35, roughness: 0.25, lift: 0.1 }), drops.length);
+    const gc = new THREE.Color();
+    drops.forEach((g, i) => {
+      this.W(g.sd * (HALF + 0.7), g.d, 0.02, _v);
+      _m.compose(_v, _q.identity(), _s.set(1, 1.1, 1));
+      gum.setMatrixAt(i, _m);
+      gum.setColorAt(i, gc.set(SPRINKLES[i % 6]));
+    });
+    gum.frustumCulled = false;
+    this.root.add(gum);
+    // start plate
+    const pad = new THREE.Mesh(this.own(new THREE.CylinderGeometry(2.25, 2.25, 0.08, 48)), toon(theme.caneB, { rim: 0, roughness: 0.4 }));
+    pad.position.set(0, 0.04, 0);
+    pad.receiveShadow = sh;
+    this.root.add(pad);
+    const padIn = new THREE.Mesh(this.own(new THREE.CylinderGeometry(1.85, 1.85, 0.1, 48)), toon('#ffffff', { rim: 0, roughness: 0.45 }));
+    padIn.position.set(0, 0.05, 0);
+    padIn.receiveShadow = sh;
+    this.root.add(padIn);
+    const ring = new THREE.CatmullRomCurve3(Array.from({ length: 48 }, (_, i) => new THREE.Vector3(Math.cos((i / 48) * Math.PI * 2) * 2.2, 0.1, Math.sin((i / 48) * Math.PI * 2) * 2.2)), true);
+    const pipe = new THREE.Mesh(this.own(beadTube(ring, 160, 0.11, { beads: 0.35, depth: 0.4 })), icingMat);
+    this.root.add(pipe);
+
+    // finish: giant frosted donut gate with sprinkles + checkered line
+    const L = this.spec.length;
+    this.buildDonutGate(L, theme);
     const floorChk = this.own(checkerTexture('#ffffff', '#2a1740', 8));
     floorChk.repeat.set(8, 1);
-    const line = new THREE.Mesh(this.own(new THREE.PlaneGeometry(CONFIG.TRACK_W + 0.6, 1.2)), this.own(new THREE.MeshToonMaterial({ map: floorChk })));
+    const line = new THREE.Mesh(this.own(new THREE.PlaneGeometry(CONFIG.TRACK_W + 0.6, 1.2)), this.own(toonUnique('#ffffff', { map: floorChk, rimStrength: 0 })));
     line.rotation.x = -Math.PI / 2;
     line.position.set(0, 0.012, -L);
     this.root.add(line);
+  }
+
+  buildDonutGate(L, theme) {
+    const R = HALF + 1.35;
+    const r = 0.85;
+    const TU = 96;
+    const RA = 28;
+    const geo = this.own(new THREE.TorusGeometry(R, r, RA, TU));
+    const pos = geo.attributes.position;
+    const col = new Float32Array(pos.count * 3);
+    const dough = new THREE.Color('#e2a35a');
+    const doughDark = new THREE.Color('#c27a38');
+    const icing = new THREE.Color(theme.jam === '#18f0ff' ? '#ff5fe0' : '#ff7ab8');
+    const c = new THREE.Color();
+    const iced = (u, v) => Math.abs(Math.sin(v)) > 0.32 - 0.22 * Math.sin(u * 9) * Math.cos(u * 4);
+    for (let j = 0; j <= RA; j++)
+      for (let i = 0; i <= TU; i++) {
+        const k = j * (TU + 1) + i;
+        const u = (i / TU) * Math.PI * 2;
+        const v = (j / RA) * Math.PI * 2;
+        if (iced(u, v)) c.copy(icing);
+        else c.copy(dough).lerp(doughDark, Math.max(0, -Math.cos(v)) * 0.6);
+        c.toArray(col, k * 3);
+        // icing sits slightly proud of the dough
+        if (iced(u, v)) {
+          const x = pos.getX(k);
+          const y = pos.getY(k);
+          const z = pos.getZ(k);
+          const cx = Math.cos(u) * R;
+          const cy = Math.sin(u) * R;
+          pos.setXYZ(k, cx + (x - cx) * 1.04, cy + (y - cy) * 1.04, z * 1.04);
+        }
+      }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.computeVertexNormals();
+    const g = new THREE.Group();
+    this.place(g, 0, L, 0.9);
+    const donut = new THREE.Mesh(geo, toon('#ffffff', { vertexColors: true, rim: 0.3, roughness: 0.35, lift: 0.05 }));
+    donut.castShadow = this.quality.shadows;
+    g.add(donut);
+    // sprinkles on the icing
+    const N = 170;
+    const sp = new THREE.InstancedMesh(this.own(new THREE.CapsuleGeometry(0.045, 0.16, 2, 6)), toon('#ffffff', { rim: 0.2, roughness: 0.3 }), N);
+    const P = new THREE.Vector3();
+    const Nn = new THREE.Vector3();
+    const up = new THREE.Vector3(0, 1, 0);
+    const q2 = new THREE.Quaternion();
+    let k = 0;
+    let tries = 0;
+    while (k < N && tries++ < 4000) {
+      const u = Math.random() * Math.PI * 2;
+      const v = Math.random() * Math.PI * 2;
+      if (!iced(u, v) || Math.abs(Math.sin(v)) < 0.45) continue;
+      const cx = Math.cos(u) * R;
+      const cy = Math.sin(u) * R;
+      Nn.set(Math.cos(v) * Math.cos(u), Math.cos(v) * Math.sin(u), Math.sin(v));
+      P.set(cx, cy, 0).addScaledVector(Nn, r * 1.05);
+      _q.setFromUnitVectors(up, Nn);
+      q2.setFromAxisAngle(Nn, Math.random() * Math.PI);
+      _q.premultiply(q2);
+      // lie flat on the surface: rotate the capsule 90deg around a tangent
+      const t = new THREE.Vector3().crossVectors(Nn, up).normalize();
+      if (t.lengthSq() < 0.01) t.set(1, 0, 0);
+      const lay = new THREE.Quaternion().setFromAxisAngle(t, Math.PI / 2);
+      _q.premultiply(lay);
+      _m.compose(P, _q, _s.set(1, 1, 1));
+      sp.setMatrixAt(k, _m);
+      sp.setColorAt(k, new THREE.Color(SPRINKLES[k % SPRINKLES.length]));
+      k++;
+    }
+    sp.count = k;
+    g.add(sp);
+    this.root.add(g);
+    this.donutGate = g;
+  }
+
+  updateLollies(t) {
+    if (!this.lollies) return;
+    for (const l of this.lollies) {
+      _q.setFromEuler(_e.set(0, l.yaw, Math.sin(t * 0.8 + l.ph) * 0.25 + t * 0.6 * l.sd));
+      _m.compose(l.pos, _q, _s.set(1, 1, 1));
+      l.mesh.setMatrixAt(l.slot, _m);
+    }
+    this.lollyDiscs.forEach((m) => (m.instanceMatrix.needsUpdate = true));
   }
 
   // ---------------------------------------------------------------- food + coins
   buildFood() {
     const spec = this.spec;
     this.foodMeshes = {};
-    const mat = toon('#ffffff', { vertexColors: true, rim: 0.3 });
+    const mat = toon('#ffffff', { vertexColors: true, rim: 0.3, roughness: 0.36 });
     const byKind = {};
     spec.items.forEach((it, i) => {
       (byKind[it.k] = byKind[it.k] || []).push(i);
@@ -211,7 +385,7 @@ export class LevelView {
       this.foodMeshes[k] = im;
       this.root.add(im);
     });
-    const coinMat = toon('#ffffff', { vertexColors: true, rim: 0.5 });
+    const coinMat = toon('#ffffff', { vertexColors: true, rim: 0.45, roughness: 0.26, metalness: 0.55 });
     this.coinMesh = new THREE.InstancedMesh(MODELS.coin, coinMat, Math.max(1, spec.coins.length));
     this.coinMesh.frustumCulled = false;
     this.coinMesh.castShadow = this.quality.shadows;
@@ -226,9 +400,16 @@ export class LevelView {
 
   // ---------------------------------------------------------------------- gates
   buildGates() {
-    const postGeo = this.own(new THREE.CylinderGeometry(0.13, 0.13, 2.9, 10));
-    const capGeo = this.own(new THREE.SphereGeometry(0.22, 12, 10));
-    const postMat = toon('#ffffff', { rim: 0.3 });
+    const theme = this.spec.theme;
+    const postGeo = this.own(new THREE.CylinderGeometry(0.16, 0.16, 2.9, 14));
+    const capGeo = this.own(new THREE.SphereGeometry(0.26, 16, 12));
+    const caneT = this.own(caneTexture('#ffffff', theme.caneB).clone());
+    caneT.needsUpdate = true;
+    caneT.repeat.set(1, 3);
+    const postMat = this.own(toonUnique('#ffffff', { map: caneT, rimStrength: 0.3, roughness: 0.3 }));
+    const capMat = toon('#ffd23f', { rim: 0.4, roughness: 0.2, metalness: 0.35 });
+    const fieldTex = gateFieldTexture();
+    const glowTex = glowTexture();
     this.spec.gates.forEach((g) => {
       const group = new THREE.Group();
       this.place(group, 0, g.d);
@@ -240,27 +421,34 @@ export class LevelView {
         p.position.set(-HALF + i * w, 1.45, 0);
         p.castShadow = this.quality.shadows;
         group.add(p);
-        const c = new THREE.Mesh(capGeo, toon('#ffd23f', { rim: 0.4 }));
-        c.position.set(-HALF + i * w, 2.95, 0);
+        const c = new THREE.Mesh(capGeo, capMat);
+        c.position.set(-HALF + i * w, 3.0, 0);
         group.add(c);
       }
       g.opts.forEach((o, i) => {
         const cx = -HALF + w * (i + 0.5);
-        const mat = this.own(new THREE.MeshBasicMaterial({ color: '#3ddc97', transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide }));
-        const panel = new THREE.Mesh(this.own(new THREE.PlaneGeometry(w - 0.26, 2.7)), mat);
+        const mat = this.own(new THREE.MeshBasicMaterial({ color: '#3ddc97', map: fieldTex, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }));
+        const panel = new THREE.Mesh(this.own(new THREE.PlaneGeometry(w - 0.3, 2.7)), mat);
         panel.position.set(cx, 1.4, 0);
         group.add(panel);
-        const frameMat = this.own(toonUnique('#3ddc97', { rimStrength: 0.3 }));
-        const top = new THREE.Mesh(this.own(new THREE.BoxGeometry(w - 0.26, 0.22, 0.22)), frameMat);
-        top.position.set(cx, 2.75, 0);
+        const frameMat = this.own(toonUnique('#3ddc97', { rimStrength: 0.35, roughness: 0.22, lift: 0.08 }));
+        const top = new THREE.Mesh(this.own(new THREE.CapsuleGeometry(0.17, w - 0.6, 4, 12)), frameMat);
+        top.rotation.z = Math.PI / 2;
+        top.position.set(cx, 2.8, 0);
+        top.castShadow = this.quality.shadows;
         group.add(top);
+        const glowMat = this.own(new THREE.MeshBasicMaterial({ color: '#3ddc97', map: glowTex, transparent: true, opacity: 0.55, depthWrite: false }));
+        const glow = new THREE.Mesh(this.own(new THREE.PlaneGeometry(w - 0.2, 3.2)), glowMat);
+        glow.rotation.x = -Math.PI / 2;
+        glow.position.set(cx, 0.03, 0.6);
+        group.add(glow);
         const label = o.op === '?' ? '?' : `${o.op}${o.v}`;
         const tex = this.own(textTexture(label, { w: 512, h: 256, size: 170, strokeW: 22 }));
-        const lab = new THREE.Mesh(this.own(new THREE.PlaneGeometry(Math.min(w - 0.4, 3.2), Math.min(w - 0.4, 3.2) / 2)), this.own(new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })));
+        const lab = new THREE.Mesh(this.own(new THREE.PlaneGeometry(Math.min(w - 0.4, 3.2), Math.min(w - 0.4, 3.2) / 2)), this.own(new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false })));
         lab.position.set(cx, 1.65, 0.05);
         lab.renderOrder = 3;
         group.add(lab);
-        g.panels.push({ x0: -HALF + w * i, x1: -HALF + w * (i + 1), cx, mat, frameMat, panel, lab, opt: o });
+        g.panels.push({ x0: -HALF + w * i, x1: -HALF + w * (i + 1), cx, mat, frameMat, glowMat, panel, lab, opt: o });
       });
       g.group = group;
       g.used = false;
@@ -272,6 +460,7 @@ export class LevelView {
     g.panels.forEach((p, i) => {
       p.mat.color.set(colors[i]);
       p.frameMat.color.set(colors[i]);
+      if (p.glowMat) p.glowMat.color.set(colors[i]);
     });
   }
 
@@ -724,6 +913,17 @@ export class LevelView {
 
   // -------------------------------------------------------------------- update
   update(dt, playerD) {
+    this.updateLollies(this.time);
+    if (this.foam) {
+      this.foamData.forEach((f, i) => {
+        const k = 1 + Math.sin(this.time * 1.6 + f.ph) * 0.12;
+        _v.set(f.x, -2.33, f.z);
+        _q.setFromEuler(_e.set(-Math.PI / 2, 0, this.time * 0.2 + f.ph));
+        _m.compose(_v, _q, _s.set(k, k, k));
+        this.foam.setMatrixAt(i, _m);
+      });
+      this.foam.instanceMatrix.needsUpdate = true;
+    }
     this.time += dt;
     const t = this.time;
     const S = this.spec;

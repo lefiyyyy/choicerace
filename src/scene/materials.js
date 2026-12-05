@@ -13,43 +13,48 @@ export function toonGradient() {
   return gradient;
 }
 
-// adds a soft cel rim light to any lit material
-export function addRim(mat, strength = 0.32, color = '#ffffff') {
+// adds a soft rim light (and optional albedo "lift" that keeps shadows colourful) to any lit material
+export function addRim(mat, strength = 0.32, color = '#ffffff', lift = 0) {
   mat.userData.rim = { value: new THREE.Color(color).multiplyScalar(strength) };
+  mat.userData.lift = { value: lift };
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uRim = mat.userData.rim;
+    shader.uniforms.uLift = mat.userData.lift;
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', 'uniform vec3 uRim;\nvoid main() {')
+      .replace('void main() {', 'uniform vec3 uRim;\nuniform float uLift;\nvoid main() {')
       .replace(
         '#include <opaque_fragment>',
         `{
           float rimF = 1.0 - max(dot(normalize(vViewPosition), normal), 0.0);
-          outgoingLight += uRim * smoothstep(0.62, 0.9, rimF);
+          outgoingLight += uRim * smoothstep(0.55, 0.92, rimF);
+          outgoingLight += diffuseColor.rgb * uLift;
         }
         #include <opaque_fragment>`
       );
   };
-  mat.customProgramCacheKey = () => 'rim' + strength.toFixed(2);
+  mat.customProgramCacheKey = () => 'rim2';
   return mat;
 }
 
+// Shared "toy" material: soft PBR (lit by the sky environment map) + rim light.
+// Kept under the historic name `toon` so every call site gets the new look.
 const cache = new Map();
-export function toon(color, { rim = 0.28, emissive = null, vertexColors = false, transparent = false, opacity = 1, side = THREE.FrontSide } = {}) {
-  const key = `${color}|${rim}|${emissive}|${vertexColors}|${transparent}|${opacity}|${side}`;
+export function toon(color, { rim = 0.28, emissive = null, vertexColors = false, transparent = false, opacity = 1, side = THREE.FrontSide, roughness = 0.55, metalness = 0, lift = 0.04 } = {}) {
+  const key = `${color}|${rim}|${emissive}|${vertexColors}|${transparent}|${opacity}|${side}|${roughness}|${metalness}|${lift}`;
   if (cache.has(key)) return cache.get(key);
-  const m = new THREE.MeshToonMaterial({ color, gradientMap: toonGradient(), vertexColors, transparent, opacity, side });
+  const m = new THREE.MeshStandardMaterial({ color, vertexColors, transparent, opacity, side, roughness, metalness });
   if (emissive) {
     m.emissive = new THREE.Color(emissive);
     m.emissiveIntensity = 1;
   }
-  if (rim > 0) addRim(m, rim);
+  if (rim > 0 || lift > 0) addRim(m, rim, '#ffffff', lift);
   cache.set(key, m);
   return m;
 }
 export function toonUnique(color, opts = {}) {
-  const { rimStrength = 0.28, ...rest } = opts;
-  const m = new THREE.MeshToonMaterial({ color, gradientMap: toonGradient(), ...rest });
-  if (rimStrength > 0) addRim(m, rimStrength);
+  const { rimStrength = 0.28, lift = 0.04, roughness = 0.55, metalness = 0, ...rest } = opts;
+  const m = new THREE.MeshStandardMaterial({ color, roughness, metalness, ...rest });
+  if (rimStrength > 0 || lift > 0) addRim(m, rimStrength, '#ffffff', lift);
   return m;
 }
 

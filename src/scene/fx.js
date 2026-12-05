@@ -74,7 +74,7 @@ export class FX {
   constructor(scene) {
     this.scene = scene;
     this.cubes = new Pool(scene, MODELS.cube, 420, new THREE.MeshBasicMaterial({ color: '#ffffff' }));
-    this.puffs = new Pool(scene, MODELS.puff, 160, new THREE.MeshToonMaterial({ color: '#ffffff' }));
+    this.puffs = new Pool(scene, MODELS.puff, 160, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9 }));
     this.stars = new Pool(scene, MODELS.star, 120, new THREE.MeshBasicMaterial({ color: '#ffffff' }));
     // speed lines
     this.lines = new Pool(scene, new THREE.BoxGeometry(0.04, 0.04, 3.5), 40, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.55 }));

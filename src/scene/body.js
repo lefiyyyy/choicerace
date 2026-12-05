@@ -23,6 +23,24 @@ const smooth = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
+// ---- stylised proportions ------------------------------------------------------------------
+// Everything is generated in "classic" coordinates, then the legs are shortened with a smooth
+// height remap (C1 continuous around the hips), and head / hands / feet are enlarged by bone
+// scale in character.js. Result: a chunkier, cuter, more readable runner.
+export const LEG_K = 0.86;
+const RY0 = 0.85;
+const RYW = 0.24;
+export function Y(y) {
+  if (y <= RY0) return y * LEG_K;
+  const t = (y - RY0) / RYW;
+  const extra = t < 1 ? RYW * (t * t * t - (t * t * t * t) / 2) : RYW * 0.5 + (y - RY0 - RYW);
+  return y * LEG_K + (1 - LEG_K) * extra;
+}
+function remapPos(pos) {
+  for (let i = 1; i < pos.length; i += 3) pos[i] = Y(pos[i]);
+  return pos;
+}
+
 // ---- joints (A-pose, character faces +Z, feet at y = 0) --------------------------------
 function joints(v) {
   const male = v === 'boy';
@@ -37,7 +55,7 @@ function joints(v) {
   };
   for (const s of [1, -1]) {
     const k = s > 0 ? 'L' : 'R';
-    J['shoulder' + k] = [s * sw, 1.535, -0.01];
+    J['shoulder' + k] = [s * sw, 1.522, -0.01];
     J['elbow' + k] = [s * (sw + 0.185), 1.315, -0.02];
     J['wrist' + k] = [s * (sw + 0.345), 1.125, 0.0];
     J['hand' + k] = [s * (sw + 0.405), 1.05, 0.012];
@@ -101,7 +119,12 @@ class Acc {
   constructor() {
     this.parts = [];
   }
-  add(gen, cloth = false) {
+  add(gen0, cloth = false) {
+    const gen = (a, b, c) => {
+      const o = gen0(a, b, c);
+      remapPos(o.pos);
+      return o;
+    };
     const base = gen(0, 0, 0);
     const fat = gen(1, 0, 0);
     const thin = gen(0, 1, 0);
@@ -576,7 +599,10 @@ function headGen(v) {
         if (src[i + 2] > 0.3) cheek[i / 3] = Math.max(cheek[i / 3], Math.exp(-(dx * dx + dy * dy)));
       }
     }
-    const w = Array.from({ length: src.length / 3 }, (_, k) => (pos[k * 3 + 1] < 1.7 ? [['neck', 0.5], ['head', 0.5]] : [['head', 1]]));
+    const w = Array.from({ length: src.length / 3 }, (_, k) => {
+      const hw = smooth(1.6, 1.745, pos[k * 3 + 1]);
+      return hw >= 0.999 ? [['head', 1]] : [['neck', 1 - hw], ['head', hw]];
+    });
     return { pos, idx: index, w, region: R_SKIN, cheek };
   };
 }
@@ -650,16 +676,19 @@ export function getBody(v) {
   const A = new Acc();
   // skin body
   A.add(torsoGen(v, { region: R_SKIN }));
-  A.add(tubeGen([J.neck, [0, 1.73, 0.005]], (t, fat, thin) => [lerp(male ? 0.055 : 0.046, male ? 0.05 : 0.042, t) * lerp(1, 2.4 - t * 0.6, fat) * (1 - 0.1 * thin), lerp(male ? 0.055 : 0.046, male ? 0.05 : 0.042, t) * lerp(1, 2.4 - t * 0.6, fat), 0], (t) => [['neck', 1 - t * 0.5], ['head', t * 0.5]], { rings: 10, segs: 28, capEnd: false }));
+  A.add(tubeGen([J.neck, [0, 1.73, 0.005]], (t, fat, thin) => [lerp(male ? 0.055 : 0.046, male ? 0.05 : 0.042, t) * lerp(1, 2.4 - t * 0.6, fat) * (1 - 0.1 * thin), lerp(male ? 0.055 : 0.046, male ? 0.05 : 0.042, t) * lerp(1, 2.4 - t * 0.6, fat), 0], (t) => {
+    const hw = smooth(1.6, 1.745, lerp(J.neck[1], 1.73, t));
+    return [['neck', 1 - hw], ['head', hw]];
+  }, { rings: 10, segs: 28, capEnd: false }));
   A.add(headGen(v));
   for (const s of [1, -1]) {
     const k = s > 0 ? 'L' : 'R';
     A.add(blobGen([s * 0.1, 1.777, 0.0], [0.015, 0.03, 0.022], 'head', R_SKIN, { seg: 14, fatScale: 1.2 }));
     A.add(tubeGen([J['hip' + k].map((x, i) => (i === 1 ? x + 0.03 : x)), J['knee' + k], J['ankle' + k]], legProf(male), sideW(legW, k), { rings: 42, segs: 28, capEnd: true }));
-    A.add(tubeGen([J['shoulder' + k], J['elbow' + k], J['wrist' + k]], armProf(male), sideW(armW, k), { rings: 34, segs: 24, capEnd: false, startIn: 0.05 }));
+    A.add(tubeGen([J['shoulder' + k], J['elbow' + k], J['wrist' + k]], armProf(male), sideW(armW, k), { rings: 34, segs: 24, capEnd: false, startIn: 0.022 }));
     {
       const sh = J['shoulder' + k];
-      A.add(blobGen([sh[0] - s * 0.01, sh[1] - 0.005, sh[2]], [0.056, 0.05, 0.052].map((x) => x * (male ? 1.12 : 1)), 'upperArm' + k, R_SKIN, { seg: 24, fatScale: 2.5 }));
+      A.add(blobGen([sh[0] - s * 0.016, sh[1] - 0.004, sh[2]], [0.058, 0.046, 0.053].map((x) => x * (male ? 1.12 : 1)), 'upperArm' + k, R_SKIN, { seg: 24, fatScale: 2.5 }));
     }
     // hand (mitten) + thumb
     const wr = J['wrist' + k];
@@ -714,12 +743,17 @@ export function getBody(v) {
     A.add(torsoGen(v, { yTop: 1.14, margin: 0.008, region: R_BOTTOM, yBot: 0.858 }), true);
     for (const s of [1, -1]) {
       const k = s > 0 ? 'L' : 'R';
-      A.add(tubeGen([J['shoulder' + k], J['elbow' + k], J['wrist' + k]], armProf(male), sideW(armW, k), { rings: 10, segs: 24, region: R_TOP, margin: 0.009, t0: 0, t1: male ? 0.33 : 0.26, capEnd: false, startIn: 0.06 }), true);
+      // shoulder cap of the shirt (covers the skin shoulder blob)
+      const sh = J['shoulder' + k];
+      A.add(blobGen([sh[0] - s * 0.016, sh[1] - 0.004, sh[2]], [0.058, 0.046, 0.053].map((x) => x * (male ? 1.12 : 1) + 0.011), 'upperArm' + k, R_TOP, { seg: 24, fatScale: 2.5 }), true);
+      A.add(tubeGen([J['shoulder' + k], J['elbow' + k], J['wrist' + k]], armProf(male), sideW(armW, k), { rings: 10, segs: 24, region: R_TOP, margin: 0.009, t0: 0, t1: male ? 0.33 : 0.26, capEnd: false, startIn: 0.03 }), true);
       A.add(tubeGen([J['hip' + k].map((x, i) => (i === 1 ? x + 0.03 : x)), J['knee' + k], J['ankle' + k]], legProf(male), sideW(legW, k), { rings: 12, segs: 28, region: R_BOTTOM, margin: 0.01, t0: 0, t1: male ? 0.34 : 0.24, capEnd: false }), true);
     }
   }
   const built = A.build();
-  const body = { ...built, J };
+  const JR = {};
+  for (const k of Object.keys(J)) JR[k] = [J[k][0], Y(J[k][1]), J[k][2]];
+  const body = { ...built, J, JR };
   cache.set(v, body);
   return body;
 }
@@ -765,7 +799,7 @@ export function getHair(style) {
   };
   const fringe = (side = 1) => ell([0.025 * side, 1.872, 0.09], [0.085, 0.024, 0.034], [0.2, 0, -0.22 * side]);
   if (style === 'afro') {
-    ell([0, 1.85, -0.02], [0.17, 0.16, 0.16], [0, 0, 0], 40);
+    ell([0, 1.872, -0.048], [0.165, 0.15, 0.15], [0, 0, 0], 40);
   } else if (style === 'short' || style === 'spiky' || style === 'topknot') {
     cap(0.47, -0.6, 0.01, 0.01);
     ell([0.02, 1.875, 0.085], [0.075, 0.022, 0.03], [0.15, 0, -0.15]);
@@ -813,6 +847,7 @@ export function getHair(style) {
   if (style === 'topknot') ell([0, 1.94, -0.02], [0.04, 0.045, 0.04]);
   const merged = mergeGeometries(parts, false);
   parts.forEach((g) => g.dispose());
+  // note: hair stays in classic coordinates; it hangs off the head bone, which already sits at the remapped height
   hairCache.set(style, merged);
   return merged;
 }

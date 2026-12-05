@@ -277,6 +277,131 @@ export function buildModels() {
     blobs.forEach(([x, y, z, r]) => p.push(part(sph(r, 12, 9), '#ffffff', { p: [x, y, z], s: [1, 0.8, 0.8] })));
     MODELS.cloud = build(p);
   }
+  // --- SCENERY: dessert-world props for the sea and sky -----------------------------------
+  // per-vertex colour by a function of the (transformed) position
+  const paint = (geo, fn, { p: pp = [0, 0, 0], r = [0, 0, 0], s: ss = [1, 1, 1] } = {}) => {
+    const g = part(geo, '#ffffff', { p: pp, r, s: ss });
+    const pos = g.attributes.position;
+    const col = g.attributes.color;
+    const c = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      c.set(fn(pos.getX(i), pos.getY(i), pos.getZ(i)));
+      col.setXYZ(i, c.r, c.g, c.b);
+    }
+    return g;
+  };
+  // giant inflatable pool ring (lies flat on the water)
+  MODELS.floatRing = build([
+    paint(new THREE.TorusGeometry(2.2, 0.85, 16, 48), (x, y) => (Math.floor(((Math.atan2(y, x) + Math.PI) / (Math.PI * 2)) * 8) % 2 ? '#ff7ab8' : '#ffffff'), { r: [-Math.PI / 2, 0, 0] }),
+  ]);
+  // giant rubber duck (faces +x)
+  MODELS.duck = build([
+    part(sph(1.6, 24, 16), '#ffd93b', { p: [0, 0.4, 0], s: [1.35, 0.82, 1] }),
+    part(new THREE.ConeGeometry(0.7, 1.3, 14), '#ffd93b', { p: [-1.9, 1.1, 0], r: [0, 0, 0.9] }),
+    part(sph(1.0, 22, 16), '#ffd93b', { p: [1.25, 1.85, 0] }),
+    part(sph(0.6, 16, 10), '#ff9a1f', { p: [2.15, 1.65, 0], s: [1.15, 0.38, 0.95] }),
+    part(sph(0.17, 10, 8), '#1d1420', { p: [1.92, 2.15, 0.5] }),
+    part(sph(0.17, 10, 8), '#1d1420', { p: [1.92, 2.15, -0.5] }),
+    part(sph(0.06, 8, 6), '#ffffff', { p: [2.05, 2.24, 0.56] }),
+    part(sph(0.06, 8, 6), '#ffffff', { p: [2.05, 2.24, -0.56] }),
+    part(sph(0.9, 16, 10), '#ffcc1f', { p: [-0.2, 0.75, 1.3], s: [1.2, 0.55, 0.3], r: [0, 0, -0.25] }),
+    part(sph(0.9, 16, 10), '#ffcc1f', { p: [-0.2, 0.75, -1.3], s: [1.2, 0.55, 0.3], r: [0, 0, -0.25] }),
+  ]);
+  // sailboat (faces +x)
+  {
+    const hull = paint(new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), (x, y) => (y > -0.35 ? '#2f7cf6' : '#ffffff'), { s: [3.2, 1.2, 1.25] });
+    const sail = new THREE.Shape();
+    sail.moveTo(0, 0);
+    sail.lineTo(0, 5.2);
+    sail.lineTo(2.6, 0.2);
+    sail.closePath();
+    const jib = new THREE.Shape();
+    jib.moveTo(0, 0);
+    jib.lineTo(0, 4.2);
+    jib.lineTo(-1.8, 0.2);
+    jib.closePath();
+    MODELS.sailboat = build([
+      hull,
+      part(new THREE.BoxGeometry(5.6, 0.25, 2.1), '#f5e6c8', { p: [0, 0.05, 0] }),
+      part(cyl(0.09, 0.11, 6.4, 8), '#8c5530', { p: [0.3, 3.2, 0] }),
+      part(new THREE.ShapeGeometry(sail), '#ffffff', { p: [0.45, 0.6, 0.02] }),
+      part(new THREE.ShapeGeometry(sail), '#ffffff', { p: [0.45, 0.6, -0.02], r: [0, Math.PI, 0], s: [-1, 1, 1] }),
+      part(new THREE.ShapeGeometry(jib), '#ff4d6d', { p: [0.2, 0.8, 0.02] }),
+      part(new THREE.ShapeGeometry(jib), '#ff4d6d', { p: [0.2, 0.8, -0.02], r: [0, Math.PI, 0], s: [-1, 1, 1] }),
+      part(new THREE.BoxGeometry(0.7, 0.4, 0.02), '#ffd23f', { p: [0.65, 6.3, 0] }),
+    ]);
+  }
+  // candy lighthouse on a rock
+  {
+    const p = [part(new THREE.DodecahedronGeometry(3.2, 0), '#c9a27a', { p: [0, -0.8, 0], s: [1.4, 0.7, 1.4] })];
+    for (let i = 0; i < 6; i++) p.push(part(cyl(1.45 - (i + 1) * 0.12, 1.45 - i * 0.12, 1.5, 20), i % 2 ? '#ffffff' : '#ff4d6d', { p: [0, 1.4 + i * 1.5, 0] }));
+    p.push(part(cyl(1.0, 1.0, 0.25, 20), '#2a1740', { p: [0, 10.2, 0] }));
+    p.push(part(new THREE.TorusGeometry(1.0, 0.08, 6, 24), '#2a1740', { p: [0, 10.9, 0], r: [Math.PI / 2, 0, 0] }));
+    p.push(part(cyl(0.6, 0.6, 1.2, 16), '#fff3a8', { p: [0, 10.9, 0] }));
+    p.push(part(new THREE.ConeGeometry(0.95, 1.2, 16), '#ff4d6d', { p: [0, 12.1, 0] }));
+    p.push(part(sph(0.22, 8, 6), '#ffd23f', { p: [0, 12.8, 0] }));
+    MODELS.lighthouse = build(p);
+  }
+  // three-tier cake island with icing drips and a cherry
+  {
+    const p = [];
+    const tiers = [[5.2, 2.4, '#f6c48c'], [3.9, 2.1, '#ffb3cf'], [2.6, 1.8, '#f6c48c']];
+    let y = -1.2;
+    tiers.forEach(([r, h, c], ti) => {
+      p.push(part(cyl(r, r, h, 40), c, { p: [0, y + h / 2, 0] }));
+      p.push(part(cyl(r + 0.08, r + 0.08, 0.35, 40), ti === 1 ? '#ffffff' : '#ff8fbf', { p: [0, y + h - 0.1, 0] }));
+      const nd = Math.round(r * 3.2);
+      for (let i = 0; i < nd; i++) {
+        const a = (i / nd) * Math.PI * 2 + ti;
+        const dl = 0.35 + ((i * 7) % 5) * 0.12;
+        p.push(part(new THREE.CapsuleGeometry(0.16, dl, 3, 8), ti === 1 ? '#ffffff' : '#ff8fbf', { p: [Math.cos(a) * (r + 0.05), y + h - 0.2 - dl / 2, Math.sin(a) * (r + 0.05)] }));
+      }
+      for (let i = 0; i < 10 - ti * 3; i++) {
+        const a = (i / (10 - ti * 3)) * Math.PI * 2;
+        p.push(part(sph(0.32, 10, 8), '#ff3b5c', { p: [Math.cos(a) * (r - 0.45), y + h + 0.22, Math.sin(a) * (r - 0.45)], s: [1, 1.2, 1] }));
+      }
+      y += h;
+    });
+    p.push(part(sph(0.75, 16, 12), '#e8173f', { p: [0, y + 0.7, 0] }));
+    p.push(part(cyl(0.05, 0.07, 1.2, 6), '#3f7a2a', { p: [0.25, y + 1.6, 0], r: [0, 0, -0.4] }));
+    p.push(part(sph(0.18, 8, 6), '#ffffff', { p: [-0.25, y + 1.05, 0.55] }));
+    MODELS.cakeIsland = build(p);
+  }
+  // giant ice-cream cone stuck in the sea
+  MODELS.iceCream = build([
+    paint(new THREE.ConeGeometry(2.2, 7, 24, 8), (x, y, z) => ((Math.floor((Math.atan2(z, x) + Math.PI) * 4) + Math.floor(y * 1.6)) % 2 ? '#e8b46a' : '#d4964a'), { p: [0, 1.5, 0], r: [Math.PI, 0, 0] }),
+    part(sph(2.4, 24, 16), '#ffb3cf', { p: [0, 5.4, 0] }),
+    part(sph(2.0, 20, 14), '#fff6e8', { p: [0.4, 7.4, 0.2] }),
+    part(sph(1.6, 20, 14), '#9ff0c8', { p: [-0.2, 9.0, -0.1] }),
+    part(sph(0.5, 12, 8), '#e8173f', { p: [0, 10.6, 0] }),
+  ]);
+  // hot-air balloon (white/grey gores, tinted per instance)
+  MODELS.balloon = build([
+    paint(new THREE.SphereGeometry(3, 24, 16), (x, y, z) => (Math.floor(((Math.atan2(z, x) + Math.PI) / (Math.PI * 2)) * 12) % 2 ? '#ffffff' : '#c8c0d8'), { p: [0, 4, 0], s: [1, 1.15, 1] }),
+    part(new THREE.ConeGeometry(2.1, 2.2, 24, 1, true), '#c8c0d8', { p: [0, 0.6, 0], r: [Math.PI, 0, 0] }),
+    part(new THREE.BoxGeometry(1.0, 0.8, 1.0), '#9a6233', { p: [0, -1.3, 0] }),
+    ...[[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => part(cyl(0.03, 0.03, 1.6, 4), '#6b4a2a', { p: [a * 0.6, -0.3, b * 0.6], r: [b * 0.25, 0, -a * 0.25] })),
+  ]);
+  // dolphin (faces +x)
+  MODELS.dolphin = build([
+    paint(sph(1, 20, 14), (x, y) => (y < -0.15 ? '#eaf6ff' : '#5f9fe0'), { s: [1.7, 0.55, 0.55] }),
+    part(sph(0.35, 10, 8), '#5f9fe0', { p: [1.75, -0.08, 0], s: [1.1, 0.5, 0.6] }),
+    part(new THREE.ConeGeometry(0.35, 0.7, 8), '#4d8ad0', { p: [-0.1, 0.65, 0], r: [0, 0, -0.5], s: [1, 1, 0.3] }),
+    part(sph(0.5, 10, 8), '#4d8ad0', { p: [-1.9, 0.05, 0.35], s: [0.7, 0.12, 0.8], r: [0, 0.5, 0] }),
+    part(sph(0.5, 10, 8), '#4d8ad0', { p: [-1.9, 0.05, -0.35], s: [0.7, 0.12, 0.8], r: [0, -0.5, 0] }),
+    part(sph(0.09, 8, 6), '#1d1420', { p: [1.35, 0.1, 0.38] }),
+    part(sph(0.09, 8, 6), '#1d1420', { p: [1.35, 0.1, -0.38] }),
+  ]);
+  // seagull (faces +x, wings flap by scaling y)
+  MODELS.gull = build([
+    part(sph(0.3, 10, 8), '#ffffff', { s: [1.6, 0.8, 0.8] }),
+    part(new THREE.BoxGeometry(0.7, 0.04, 1.5), '#ffffff', { p: [0, 0.25, 0.7], r: [0.45, 0, 0] }),
+    part(new THREE.BoxGeometry(0.7, 0.04, 1.5), '#ffffff', { p: [0, 0.25, -0.7], r: [-0.45, 0, 0] }),
+    part(new THREE.BoxGeometry(0.5, 0.05, 0.4), '#3a3a48', { p: [0, 0.58, 1.4], r: [0.45, 0, 0] }),
+    part(new THREE.BoxGeometry(0.5, 0.05, 0.4), '#3a3a48', { p: [0, 0.58, -1.4], r: [-0.45, 0, 0] }),
+    part(new THREE.ConeGeometry(0.08, 0.3, 6), '#ffb21f', { p: [0.55, 0, 0], r: [0, 0, -Math.PI / 2] }),
+  ]);
+
   // --- CONFETTI piece & crumb (particles) ---
   MODELS.cube = new THREE.BoxGeometry(1, 1, 1);
   MODELS.puff = new THREE.IcosahedronGeometry(1, 1);

@@ -9,6 +9,7 @@ import { addRim } from './materials.js';
 import { fatOf, thinOf } from '../config.js';
 
 const ARM_REST = 0.7; // A-pose angle of the arms in the bind pose (radians)
+const HEAD_K = 1.36; // head enlargement (stylised proportions)
 
 let shared = null;
 function sharedGeo() {
@@ -90,11 +91,14 @@ export class Character {
 
   build(skin) {
     this.halo = null;
+    this.shades = false;
     if (this.body) {
       this.root.remove(this.body);
       this.mats.forEach((m) => m.dispose());
       if (this.geo) this.geo.dispose();
     }
+    if (this.ownGeo) this.ownGeo.forEach((x) => x.dispose());
+    this.ownGeo = [];
     this.skin = skin;
     this.mats = [];
     const v = variantOf(skin);
@@ -123,7 +127,7 @@ export class Character {
       let c = r === R_TOP ? ct : r === R_BOTTOM ? cb : r === R_SHOE ? csh : cs;
       if (stripes && (r === R_TOP || r === R_BOTTOM) && Math.floor(pos[i * 3 + 1] / 0.085) % 2 === 0) c = dark;
       tmp.copy(c);
-      if (r === R_SKIN && B.cheek[i] > 0.01) tmp.lerp(blush, B.cheek[i] * 0.45);
+      if (r === R_SKIN && B.cheek[i] > 0.01) tmp.lerp(blush, B.cheek[i] * 0.55);
       if (B.cheek[i] < 0) tmp.multiplyScalar(0.62);
       // subtle vertical shading: garments a touch darker toward the hem
       if (r === R_BOTTOM) tmp.multiplyScalar(0.92 + 0.08 * Math.min(1, (pos[i * 3 + 1] - 0.6) / 0.5));
@@ -133,12 +137,12 @@ export class Character {
     this.geo = geo;
     const shiny = skin.shiny;
     const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: shiny ? 0.3 : 0.58, metalness: shiny ? 0.25 : 0 });
-    addRim(bodyMat, shiny ? 0.45 : 0.2);
+    addRim(bodyMat, shiny ? 0.45 : 0.22, '#fff4ea', 0.07);
     this.mats.push(bodyMat);
-    const { bones, list, skeleton } = makeSkeleton(B.J);
+    const { bones, list, skeleton } = makeSkeleton(B.JR);
     this.bones = bones;
     const clothMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: shiny ? 0.3 : 0.5, metalness: shiny ? 0.25 : 0, side: THREE.DoubleSide });
-    addRim(clothMat, shiny ? 0.45 : 0.18);
+    addRim(clothMat, shiny ? 0.45 : 0.2, '#ffffff', 0.08);
     this.mats.push(clothMat);
     for (const gr of src.groups) geo.addGroup(gr.start, gr.count, gr.materialIndex);
     const mesh = new THREE.SkinnedMesh(geo, [bodyMat, clothMat]);
@@ -146,6 +150,12 @@ export class Character {
     mesh.frustumCulled = false;
     mesh.add(bones.root);
     mesh.bind(skeleton);
+    // stylised proportions: big head, chunky hands and feet (scale after bind = real enlargement)
+    bones.head.scale.setScalar(HEAD_K);
+    for (const k of ['L', 'R']) {
+      bones['hand' + k].scale.setScalar(1.3);
+      bones['foot' + k].scale.setScalar(1.2);
+    }
     mesh.morphTargetInfluences = [0, 0, 0];
     this.mesh = mesh;
 
@@ -156,40 +166,121 @@ export class Character {
     this.rest = {};
     for (const k of Object.keys(bones)) this.rest[k] = bones[k].position.clone();
 
-    // ---- face (children of the head bone) ----
+    // ---- face (children of the head bone): big cartoon eyes, brows and a mouth with expressions ----
     const head = bones.head;
     const HO = B.J.head;
     const at = (x, y, z) => [x - HO[0], y - HO[1], z - HO[2]];
-    const white = this.stdMat('#ffffff', { roughness: 0.3 });
-    const iris = this.stdMat(skin.eyes || '#4a2c1a', { roughness: 0.25 });
-    const pupil = this.stdMat('#120a10', { roughness: 0.2 });
-    const lash = this.stdMat('#1c1216', { roughness: 0.6 });
-    const brow = this.stdMat(skin.hair === '#ffef9a' || skin.hair === '#f5d36b' || skin.hair === '#ffd34d' ? '#b7853a' : '#2b1a14', { roughness: 0.8 });
-    const lip = this.stdMat(skin.gender === 'boy' ? '#c47a72' : '#e0566b', { roughness: 0.4 });
-    const mouthIn = this.stdMat('#6b1f2e', { roughness: 0.6 });
+    const HC = [0, 1.785, 0.012];
+    const HR = [0.102, 0.128, 0.118];
+    const Z = new THREE.Vector3(0, 0, 1);
+    // point + normal on the (upper) head ellipsoid for a unit-sphere direction
+    const surf = (ux, uy) => {
+      const uz = Math.sqrt(Math.max(0, 1 - ux * ux - uy * uy));
+      const p = at(HC[0] + ux * HR[0], HC[1] + uy * HR[1], HC[2] + uz * HR[2]);
+      const n = new THREE.Vector3(ux / HR[0], uy / HR[1], uz / HR[2]).normalize();
+      return { p, n };
+    };
+    const onSurf = (grp, sp) => {
+      grp.position.set(sp.p[0], sp.p[1], sp.p[2]);
+      grp.quaternion.setFromUnitVectors(Z, sp.n);
+      head.add(grp);
+      return grp;
+    };
+    const girl = skin.gender !== 'boy';
+    const white = this.stdMat('#ffffff', { roughness: 0.22 });
+    const iris = this.stdMat(skin.eyes || (girl ? '#3b7fd9' : '#5a3418'), { roughness: 0.2 });
+    const pupil = this.stdMat('#120a14', { roughness: 0.15 });
+    const ink = this.stdMat('#24141c', { roughness: 0.5 });
+    const blonde = ['#ffef9a', '#f5d36b', '#ffd34d', '#ffd23f'].includes(skin.hair);
+    const brow = this.stdMat(blonde ? '#b07a34' : skin.hair === '#ff8c3a' ? '#c4561c' : '#2b1a14', { roughness: 0.8 });
+    const lip = this.stdMat(girl ? '#d9435c' : '#7a2a35', { roughness: 0.35 });
+    const cavity = this.stdMat('#5b1526', { roughness: 0.7 });
+    const tongue = this.stdMat('#ff7a8f', { roughness: 0.5 });
+    const glint = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+    this.mats.push(glint);
+    const arc = (r, tube, a, rot = 0) => {
+      const t = new THREE.TorusGeometry(r, tube, 6, 22, a);
+      t.rotateZ(Math.PI / 2 - a / 2 + rot);
+      this.ownGeo.push(t);
+      return t;
+    };
+    this.ownGeo = this.ownGeo || [];
+    const linerGeo = arc(0.0255, girl ? 0.0042 : 0.0032, Math.PI * 0.86);
+    const happyGeo = arc(0.02, 0.0045, Math.PI * 0.9);
+    const browGeo = arc(0.03, girl ? 0.0036 : 0.0048, Math.PI * 0.42);
+    const smileGeo = arc(0.021, girl ? 0.0052 : 0.0042, Math.PI * 0.78, Math.PI);
     this.eyes = [];
+    this.face = { eyes: [], brows: [] };
     for (const s of [1, -1]) {
-      const eg = new THREE.Group();
-      eg.position.set(...at(s * 0.04, 1.788, 0.105));
-      eg.rotation.set(0, s * 0.28, 0);
-      head.add(eg);
-      this.part(g.sphere, white, eg, { s: [0.025, 0.02, 0.013] });
-      this.part(g.sphere, iris, eg, { p: [0, -0.001, 0.0085], s: [0.0128, 0.014, 0.0065] });
-      this.part(g.sphereLo, pupil, eg, { p: [0, -0.001, 0.0138], s: [0.0065, 0.0072, 0.003] });
-      const hl = new THREE.Mesh(g.sphereLo, new THREE.MeshBasicMaterial({ color: '#ffffff' }));
-      this.mats.push(hl.material);
-      hl.position.set(0.0045, 0.0045, 0.0155);
-      hl.scale.setScalar(0.0034);
-      eg.add(hl);
-      // upper lid / lashes
-      this.part(g.sphere, lash, eg, { p: [0, 0.0135, 0.004], s: [0.0265, 0.0042, 0.011], r: [0.25, 0, 0] });
-      if (skin.gender !== 'boy') this.part(g.box, lash, eg, { p: [s * 0.025, 0.0125, 0.006], s: [0.009, 0.0028, 0.004], r: [0, 0, s * 0.55] });
-      this.eyes.push(eg);
-      this.part(g.sphere, brow, head, { p: at(s * 0.042, 1.832, 0.108), s: [0.025, 0.0045, 0.006], r: [0.1, s * 0.25, s * -0.1] });
+      const E = onSurf(new THREE.Group(), surf(s * 0.41, 0.07));
+      const open = new THREE.Group();
+      E.add(open);
+      this.part(g.sphere, white, open, { s: [0.0245, 0.029, 0.0068] });
+      const look = new THREE.Group();
+      open.add(look);
+      this.part(g.sphere, iris, look, { p: [0, -0.0018, 0.0036], s: [0.0158, 0.0188, 0.0038] });
+      const pup = this.part(g.sphereLo, pupil, look, { p: [0, -0.0018, 0.0058], s: [0.0084, 0.0102, 0.003] });
+      const h1 = new THREE.Mesh(g.sphereLo, glint);
+      h1.position.set(0.0058, 0.0068, 0.0088);
+      h1.scale.setScalar(0.0044);
+      look.add(h1);
+      const h2 = new THREE.Mesh(g.sphereLo, glint);
+      h2.position.set(-0.0048, -0.0082, 0.0078);
+      h2.scale.setScalar(0.0021);
+      look.add(h2);
+      const liner = new THREE.Mesh(linerGeo, ink);
+      liner.position.set(0, 0.0008, 0.0036);
+      liner.scale.set(1, 1.12, 0.7);
+      open.add(liner);
+      if (girl) {
+        for (const k of [0, 1]) {
+          const fl = this.part(g.sphereLo, ink, open, { p: [s * (0.024 + k * 0.004), 0.0135 - k * 0.006, 0.003], s: [0.0085, 0.0026, 0.0026], r: [0, 0, s * (0.6 - k * 0.45)] });
+          fl.userData.lash = true;
+        }
+      }
+      const happy = new THREE.Mesh(happyGeo, ink);
+      happy.position.set(0, -0.004, 0.003);
+      happy.scale.set(1.1, 0.9, 0.7);
+      happy.visible = false;
+      E.add(happy);
+      this.eyes.push(open);
+      this.face.eyes.push({ E, open, look, pup, happy, s });
+      const Bw = onSurf(new THREE.Group(), surf(s * 0.39, 0.44));
+      const bm = new THREE.Mesh(browGeo, brow);
+      bm.position.z = 0.002;
+      bm.scale.set(1, 0.8, 0.6);
+      Bw.add(bm);
+      this.face.brows.push({ g: Bw, m: bm, s, y0: Bw.position.y });
     }
-    this.lips = this.part(g.sphere, lip, head, { p: at(0, 1.733, 0.114), s: [0.023, 0.0085, 0.01] });
-    this.mouth = this.part(g.sphere, mouthIn, head, { p: at(0, 1.732, 0.113), s: [0.016, 0.014, 0.008] });
-    this.mouth.visible = false;
+    // mouth sits on the lower face (where the jaw tapers); pushed forward as the cheeks fill out
+    const M = new THREE.Group();
+    M.position.set(...at(0, 1.7335, 0.1185));
+    M.quaternion.setFromUnitVectors(Z, new THREE.Vector3(0, -0.28, 1).normalize());
+    head.add(M);
+    this.mouthG = M;
+    this.mouthZ0 = M.position.z;
+    const smile = new THREE.Mesh(smileGeo, girl ? lip : ink);
+    smile.position.set(0, 0.006, 0.002);
+    smile.scale.set(1, 0.75, 0.6);
+    M.add(smile);
+    const openM = new THREE.Group();
+    M.add(openM);
+    this.part(g.sphere, cavity, openM, { s: [0.0205, 0.0165, 0.0055] });
+    this.part(g.sphere, tongue, openM, { p: [0, -0.0085, 0.0032], s: [0.0128, 0.0068, 0.0036] });
+    this.part(g.sphere, white, openM, { p: [0, 0.0105, 0.0028], s: [0.0145, 0.0042, 0.003] });
+    if (girl) this.part(g.torus, lip, openM, { s: [0.0205, 0.0165, 0.02], p: [0, 0, 0.0012] });
+    const oh = this.part(g.sphere, cavity, M, { s: [0.0085, 0.0105, 0.0048] });
+    openM.visible = false;
+    oh.visible = false;
+    this.face.smile = smile;
+    this.face.open = openM;
+    this.face.oh = oh;
+    this.lips = smile;
+    this.mouth = openM;
+    this.expr = '';
+    this.exprT = 0;
+    this.chompT = 0;
+    this.lookX = 0;
     // ---- hair ----
     const hairMat = this.stdMat(skin.hair, { roughness: 0.42 });
     this.hair = new THREE.Mesh(getHair(skin.hairStyle), hairMat);
@@ -247,7 +338,7 @@ export class Character {
       const dk = this.stdMat('#141018', { roughness: 0.15, metalness: 0.3 });
       for (const s of [1, -1]) this.part(g.sphere, dk, A, { p: [s * 0.095, 0.01, 0.27], s: [0.075, 0.05, 0.025] });
       this.part(g.box, dk, A, { p: [0, 0.025, 0.285], s: [0.07, 0.014, 0.014] });
-      this.eyes.forEach((e) => (e.visible = false));
+      this.shades = true;
     }
     if (a.includes('mask')) this.part(g.sphere, accMat, A, { p: [0, 0.03, 0.01], s: [0.3, 0.065, 0.3] });
     if (a.includes('vikinghelm')) {
@@ -336,9 +427,19 @@ export class Character {
     this.modeTime = 0;
   }
 
-  eat() {
+  // kind: 'junk' (happy squint) | 'veg' | undefined
+  eat(kind) {
     this.gulp = 1;
     this.mouthOpen = 0.22;
+    this.chompT = 0.34;
+    if (kind === 'junk') this.setExpr('yum', 0.55);
+    else if (kind === 'veg') this.setExpr('crunch', 0.45);
+  }
+
+  // timed facial expression: smile | yum | crunch | joy | wow | shock | strain | sad
+  setExpr(name, dur = 0.8) {
+    this.expr = name;
+    this.exprT = dur;
   }
 
   applyShape() {
@@ -408,6 +509,7 @@ export class Character {
       if (Math.floor(prev / Math.PI) !== Math.floor(this.phase / Math.PI)) {
         this.jig.v -= 2.4 * (0.2 + f);
         this.jig2.v -= 1.8 * (0.2 + f);
+        if (this.onStep && m === 'run') this.onStep(f);
       }
       const s = Math.sin(this.phase);
       const c = Math.cos(this.phase);
@@ -453,7 +555,7 @@ export class Character {
       const br = Math.sin(this.time * 2.2);
       this.leg('L', 0, 0.03, 0.03 + 0.06 * f);
       this.leg('R', 0, 0.03, 0.03 + 0.06 * f);
-      const out = 0.1 + 0.62 * f;
+      const out = (this.skin.dress ? 0.3 : 0.2) + 0.62 * f;
       this.arm('L', 0.05, out + br * 0.03, -0.2);
       const w = (this.time % 6) / 6;
       if (m === 'wave' || w < 0.28) {
@@ -534,23 +636,65 @@ export class Character {
       const gg = Math.sin(this.gulp * Math.PI);
       squashX *= 1 + gg * 0.07;
       squashY *= 1 - gg * 0.05;
-      b.head.scale.setScalar(1 + gg * 0.08);
-    } else b.head.scale.setScalar(1);
+      b.head.scale.setScalar(HEAD_K * (1 + gg * 0.08));
+    } else b.head.scale.setScalar(HEAD_K);
     B.scale.set(squashX, squashY, squashX);
     // face
     this.mouthOpen = Math.max(0, this.mouthOpen - dt);
-    this.mouth.visible = mouthO;
-    this.lips.visible = !mouthO;
+    this.chompT = Math.max(0, this.chompT - dt);
+    this.exprT -= dt;
+    let ex = this.exprT > 0 ? this.expr : '';
+    if (!ex) {
+      if (m === 'dance' || m === 'hover') ex = 'joy';
+      else if (m === 'air') ex = 'wow';
+      else if (m === 'stumble' || m === 'fall') ex = 'shock';
+      else if (m === 'stuck' || m === 'sumo' || m === 'smash') ex = 'strain';
+      else ex = 'smile';
+    }
     this.nextBlink -= dt;
     if (this.nextBlink < 0) {
       this.blink = 0.12;
       this.nextBlink = 2 + Math.random() * 3;
     }
+    let eyeOpen = { smile: 1, yum: 1, crunch: 0.7, joy: 1, wow: 1.12, shock: 1.15, strain: 0.5, sad: 0.75 }[ex] ?? 1;
+    eyeOpen = Math.min(eyeOpen, eyesOpen < 1 ? Math.max(eyesOpen, 0.45) : 2);
+    const happyEyes = ex === 'joy' || ex === 'yum';
     if (this.blink > 0) {
       this.blink -= dt;
-      eyesOpen = Math.min(eyesOpen, 0.08);
+      eyeOpen = 0.08;
     }
-    for (const e of this.eyes) e.scale.y = Math.max(0.08, eyesOpen);
+    const pupK = ex === 'shock' ? 0.7 : ex === 'wow' ? 0.85 : 1;
+    this.lookX += (-this.steer * 0.006 - this.lookX) * Math.min(1, dt * 8);
+    for (const e of this.face.eyes) {
+      e.open.visible = !happyEyes && !this.shades;
+      e.happy.visible = happyEyes && !this.shades;
+      e.open.scale.set(eyeOpen > 1 ? eyeOpen : 1, eyeOpen, 1);
+      e.look.position.x = this.lookX;
+      e.pup.scale.set(0.0084 * pupK, 0.0102 * pupK, 0.003);
+    }
+    // brows: raise (y) and tilt (+ = angry, - = worried)
+    const [bRaise, bTilt] = { smile: [0, 0], yum: [0.003, -0.1], crunch: [-0.001, 0.2], joy: [0.005, -0.12], wow: [0.007, -0.1], shock: [0.008, -0.38], strain: [-0.003, 0.42], sad: [0.002, -0.45] }[ex] || [0, 0];
+    for (const br of this.face.brows) {
+      br.m.position.y += (bRaise - br.m.position.y) * Math.min(1, dt * 14);
+      br.m.rotation.z += (br.s * bTilt - br.m.rotation.z) * Math.min(1, dt * 14);
+    }
+    // mouth: smile / open (chomp, shout) / "o"
+    let open = 0;
+    let oh = false;
+    if (this.chompT > 0) open = 0.25 + 0.75 * Math.abs(Math.sin(this.chompT * Math.PI * 3));
+    else if (mouthO) open = 0.9;
+    else if (ex === 'joy') open = 0.85;
+    else if (ex === 'shock') open = 0.7;
+    else if (ex === 'strain') open = 0.38;
+    else if (ex === 'wow') oh = true;
+    const F = this.face;
+    F.open.visible = open > 0.05 && !oh;
+    F.open.scale.set(1, Math.max(0.3, open), 1);
+    F.oh.visible = oh;
+    F.smile.visible = !F.open.visible && !oh;
+    F.smile.rotation.z = ex === 'sad' ? Math.PI : 0;
+    F.smile.position.y = ex === 'sad' ? -0.006 : 0.006;
+    this.mouthG.position.z = this.mouthZ0 + 0.0135 * Math.max(0, Math.min(1.4, this.f));
     if (this.halo) this.halo.position.y = 0.62 + Math.sin(this.time * 3) * 0.03;
   }
 

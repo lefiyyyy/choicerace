@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Character } from './scene/character.js';
 import { MODELS } from './scene/models.js';
 import { toon } from './scene/materials.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 let R = null;
 let scene;
@@ -16,10 +17,14 @@ function setup() {
   R = new THREE.WebGLRenderer({ canvas: c, antialias: true, alpha: true, preserveDrawingBuffer: true });
   R.setPixelRatio(1);
   R.outputColorSpace = THREE.SRGBColorSpace;
+  R.toneMapping = THREE.NeutralToneMapping;
   scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight('#ffffff', '#c7b6ff', 1.7));
-  const d = new THREE.DirectionalLight('#ffffff', 2.0);
-  d.position.set(2, 4, 5);
+  const pm = new THREE.PMREMGenerator(R);
+  scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.55;
+  scene.add(new THREE.HemisphereLight('#ffffff', '#c7b6ff', 0.8));
+  const d = new THREE.DirectionalLight('#fff3df', 2.4);
+  d.position.set(-2, 4, 5);
   scene.add(d);
   cam = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
 }
@@ -61,8 +66,8 @@ export function skinThumb(skin, size = 192, weight = 55, framing = 'body') {
   ch.update(1 / 60);
   scene.add(ch.root);
   if (framing === 'head') {
-    cam.position.set(0.35, 2.02, 1.25);
-    cam.lookAt(0, 1.92, 0);
+    cam.position.set(0.3, 1.9, 1.3);
+    cam.lookAt(0, 1.79, 0);
   } else {
     cam.position.set(0.9, 1.5, 4.6);
     cam.lookAt(0, 1.08, 0);
