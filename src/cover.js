@@ -22,10 +22,12 @@ export function startCover(game, kind) {
   hero.setMode('air');
   hero.root.rotation.y = -0.25;
   hero.mouthOpen = 99;
+  hero.setExpr('joy', 1e9);
   const kid = new Character(SKINS.find((s) => s.id === 'benny'), { shadows: true });
   kid.setWeight(16, true);
   kid.setMode('run');
   kid.speed01 = 1.2;
+  kid.setExpr('joy', 1e9);
   scene.add(kid.root);
   const mat = toon('#ffffff', { vertexColors: true, rim: 0.3 });
   const props = [];

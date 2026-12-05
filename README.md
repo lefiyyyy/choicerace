@@ -14,6 +14,9 @@ Eat junk food to grow huge, eat veggies to slim down, and pick the right gates. 
 ## What's in the game
 
 - **A sculpted 3D runner whose body really changes.** Each runner is one seamless, smooth, skinned mesh with realistic proportions (girl in a strap dress with a bun and heels, casual girls, boys). It is built in code from lofted torso rings, limb tubes and clothing shells (strap dress, shirt, shorts). Weight drives morph targets (belly, hips, butt, thighs, arms, chin, cheeks), so the runner smoothly goes from skinny "TWIG" to round "ABSOLUTE UNIT", with springy inflate, belly jiggle and a heavier waddle. 18-bone skeleton with run, smash, stuck-in-a-door, sumo push, jump, hoverboard, stumble and dance animations.
+- **A dessert world with a living sea:** the track is a cake bridge (biscuit tiles, sponge and jam layers, dripping icing, candy-cane rails, lollipops and gumdrops) and every level ends at a giant sprinkle donut. Around it: dolphins that jump next to you, seagull flocks, rubber ducks, sailboats, a lighthouse, cake islands and hot-air balloons, with icebergs, neon pylons and planets in the later worlds.
+- **A runner with personality:** stylised toy proportions (bigger head, hands and feet) and a fully animated face: blinking eyes that look where you steer, eyebrows, eyelashes and a mouth that chomps. She grins at junk food, crunches veggies, cheers through good gates, gasps at bad ones and pouts when she fails.
+- **Rendering:** soft PBR "toy" materials lit by a generated sky environment, sun shadows that follow the runner, and a custom post pass (HDR bloom, colour grade, vignette, coloured screen pulses on gates, a white flash at the finish). Turned off automatically on weak devices.
 - **Tracks that move:** every level has hills, dips and left/right bends and S-wiggles (flat and straight at the start pad and the finish), plus more choice gates, gate gauntlets (two gates in a row) and tutorial gates on level 1.
 - **Every level wants a different size:** smash walls (GET BIG), squeeze through jelly doors (GET SLIM), hit an exact number on the scale, or outweigh the sumo boss every 5th level.
 - **Main menu** with a big PLAY button (one click to play), a road map of the next levels (boss, level chest, new world), and a **NONSTOP** switch (on by default) that chains straight into the next level after a 5-second countdown.
@@ -25,7 +28,8 @@ Eat junk food to grow huge, eat veggies to slim down, and pick the right gates. 
 - **Always something to buy:** Shop with Runners (14), Hats (12, from 120 coins), Outfit Colors (9, from 90 coins) and Chests, plus 3 upgrades on the menu. The menu shows how many items you can afford right now and the next thing you are saving for.
 - **Daily hooks:** 7-day daily reward streak (golden runner on day 7), free lucky wheel every 4 hours, 3 daily missions.
 - Mechanics are introduced gradually with "NEW!" cards (gates, walls, beach balls, boss, Snack Fever, gym and buffet lanes, hoverboards, ramps, hammers, squeeze gaps, mystery gates). Five worlds rotate every 10 levels; levels never run out.
-- Juice: hit-stop, screen shake, flying wall debris, confetti, combo counter, Snack Fever rainbow mode, floating numbers and multiplier stamps.
+- Juice: hit-stop, screen shake, FOV kicks, camera banking in bends, dust puffs under heavy runners, flying wall debris, confetti, combo counter, Snack Fever rainbow mode, floating numbers and multiplier stamps.
+- Original synthesized soundtrack (menu, run and boss songs) with pads, marimba, an FM bell lead, ping-pong delay and room reverb.
 - Fully original assets: every model, the runners, all sound effects and the music are generated in code; the two fonts are bundled under the SIL OFL.
 
 ## CrazyGames requirements checklist
@@ -55,7 +59,7 @@ Sources: <https://docs.crazygames.com/requirements/intro/>, [quality](https://do
 | PEGI 12 | Cartoon snacks, no violence beyond slapstick, and both "big" and "slim" goals are celebrated. |
 | `user-select: none`, no page scroll or context menu | Implemented as in the docs' "common fixes" (wheel, arrows and space scrolling blocked; context menu blocked). |
 | iOS audio resume | The AudioContext is resumed on `touchend` and `pointerdown`, and suspended while the tab is hidden. |
-| Chromebook 4 GB friendly | Auto quality drops the pixel ratio and then shadows when FPS is low. Food and coins use instanced meshes. There is a manual Graphics option (Auto/High/Low). |
+| Chromebook 4 GB friendly | Auto quality first lowers the pixel ratio, then turns off post-processing, then turns off shadows when FPS is low. Food and coins use instanced meshes. There is a manual Graphics option (Auto/High/Low). |
 
 ### Basic Launch metrics design notes
 - **Conversion** (a play of at least 1 minute, target 80%+): the build is tiny, loads in a few seconds and starts on the first drag, so the first level is playing within seconds.
@@ -100,7 +104,8 @@ src/config.js      skins, worlds, upgrades, daily rewards, wheel, missions, feat
 src/level.js       deterministic level generator + goals
 src/game.js        runtime: player, pickups, gates, obstacles, power-ups, fever, finishes, boss, camera
 src/ui.js          HUD, home, results, wardrobe, upgrades, daily, wheel, missions, gifts, settings
-src/scene/*        body.js (parametric skinned body, hair, morphs), character, models, world, level meshes, particles
+src/scene/*        body.js (parametric skinned body, hair, morphs), character (face + expressions), models, world (sky, sea, wildlife),
+                   levelview (cake-bridge track, gates, finishes), candy.js (procedural dessert textures), post.js (bloom + grade), particles
 src/cover.js       marketing capture mode
 dist/              committed upload kit: game/, zip, covers/, videos/, SUBMISSION.md
 ```
